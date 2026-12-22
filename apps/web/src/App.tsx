@@ -1,6 +1,5 @@
 import {
   TARGET_BEDROCK_VERSION,
-  type VfsSnapshot,
   completeSinglePack,
   importMcaddon,
   isItemFilePath,
@@ -20,11 +19,11 @@ import {
   Upload,
   CircleUserRound,
 } from "lucide-react";
-import { type ChangeEvent, type FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { type ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
 import { Panel } from "./components/Panel.js";
 import { ValidationPanel } from "./components/ValidationPanel.js";
 import { HistoryPanel } from "./components/HistoryPanel.js";
-import { SnapshotDiff, changedPaths } from "./components/SnapshotDiff.js";
+import { AssistantPanel, useAssistant } from "./components/AssistantPanel.js";
 import { ProjectOverview } from "./components/ProjectOverview.js";
 import { ProjectPanel } from "./components/ProjectPanel.js";
 import { AccountPanel } from "./components/AccountPanel.js";
@@ -41,7 +40,6 @@ export function App() {
     namespace,
     snapshot,
     validation,
-    applySnapshot,
     initProject,
     projectId,
     undo,
@@ -58,18 +56,8 @@ export function App() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const theme = useTheme();
 
-  const [aiPrompt, setAiPrompt] = useState("");
-  const [aiStatus, setAiStatus] = useState<string | null>(null);
-  const [aiBusy, setAiBusy] = useState(false);
-  const [proposal, setProposal] = useState<{
-    projectId: string;
-    base: VfsSnapshot;
-    result: VfsSnapshot;
-    paths: string[];
-  }>();
-  const preview = proposal?.projectId === projectId ? proposal : undefined;
-  const stale = preview && preview.base !== snapshot;
-  const requestId = useRef(0);
+  const assistant = useAssistant(projectId);
+  const { busy: aiBusy, draft: preview } = assistant;
 
   const [tool, setTool] = useState<Tool | null>(null);
   const [notice, setNotice] = useState("");
@@ -121,11 +109,7 @@ export function App() {
   }
   function openProject(resume: boolean) {
     closeTool();
-    requestId.current++;
-    setAiBusy(false);
-    setProposal(undefined);
-    setAiStatus(null);
-    setAiPrompt("");
+    assistant.reset();
     const path = useProjectStore.getState().selectedPath;
     if (!resume || !path) navigate("overview");
     else if (isItemFilePath(path)) navigate("items", "edit");
@@ -164,43 +148,6 @@ export function App() {
       openProject(false);
     } catch (err) {
       setNotice("导入失败：" + (err instanceof Error ? err.message : String(err)));
-    }
-  }
-
-  async function handleAiSubmit(e: FormEvent) {
-    e.preventDefault();
-    if (!aiPrompt.trim() || aiBusy) return;
-    const id = ++requestId.current;
-    setAiBusy(true);
-    setAiStatus("AI 处理中...");
-    try {
-      const res = await fetch("/api/ai/assist", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt: aiPrompt.trim(), snapshot }),
-      });
-      const data = (await res.json()) as {
-        reply?: string;
-        snapshot?: VfsSnapshot;
-        error?: string;
-      };
-      if (id !== requestId.current || useProjectStore.getState().projectId !== projectId) return;
-      if (!res.ok || data.error) {
-        setAiStatus(`请求失败：${data.error ?? res.statusText}`);
-        return;
-      }
-      const paths = data.snapshot ? changedPaths(snapshot, data.snapshot) : [];
-      if (data.snapshot && paths.length) {
-        setProposal({ projectId, base: snapshot, result: data.snapshot, paths });
-        setAiStatus(data.reply || "已生成修改建议。");
-      } else {
-        setAiStatus(data.reply || "未生成文件变动。");
-      }
-    } catch (err) {
-      if (id === requestId.current)
-        setAiStatus(`网络错误：${err instanceof Error ? err.message : String(err)}`);
-    } finally {
-      if (id === requestId.current) setAiBusy(false);
     }
   }
 
@@ -450,86 +397,29 @@ export function App() {
           </p>
         </Panel>
       )}
-      {tool === "ai" && preview && (
-        <Panel layout="picker" title="AI 修改预览" onClose={closeTool}>
-          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 sm:p-5">
-            <p className="whitespace-pre-wrap text-zinc-300 [overflow-wrap:anywhere]">{aiStatus}</p>
-            <SnapshotDiff before={preview.base} after={preview.result} paths={preview.paths} />
-          </div>
-          <div className="shrink-0 space-y-3 border-t border-ink/8 p-4">
-            {stale ? (
-              <p role="alert" className="text-amber-300">
-                发送后项目已有修改。为保留你的编辑，请放弃此建议，再用原需求重新生成。
-              </p>
-            ) : (
-              <p className="text-xs text-zinc-400">
-                尚未写入项目。确认后将一次应用全部变动，可撤销。
-              </p>
-            )}
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                className="action"
-                onClick={() => {
-                  setProposal(undefined);
-                  setAiStatus("已放弃建议，项目未更改。");
-                }}
-              >
-                放弃建议
-              </button>
-              <button
-                type="button"
-                className="action primary"
-                disabled={stale}
-                onClick={() => {
-                  const current = useProjectStore.getState();
-                  if (current.projectId !== preview.projectId || current.snapshot !== preview.base)
-                    return;
-                  applySnapshot(preview.result);
-                  setProposal(undefined);
-                  setAiPrompt("");
-                  setAiStatus(`已应用 ${preview.paths.length} 个文件的变动。`);
-                  closeTool();
-                }}
-              >
-                确认应用
-              </button>
-            </div>
-          </div>
-        </Panel>
-      )}
-      {tool === "ai" && !preview && (
-        <Panel title="AI 助手" onClose={closeTool}>
-          <div
-            className="min-h-0 flex-1 overflow-y-auto break-words whitespace-pre-wrap p-5 leading-relaxed text-zinc-300"
-            aria-live="polite"
-          >
-            {aiStatus || "你想创建什么物品，或调整哪些属性？"}
-          </div>
-          <form onSubmit={handleAiSubmit} className="space-y-3 border-t border-ink/8 p-4">
-            <textarea
-              aria-label="发送给 AI 的需求"
-              rows={4}
-              disabled={aiBusy}
-              className="control block w-full resize-none"
-              value={aiPrompt}
-              onChange={(e) => setAiPrompt(e.target.value)}
-              placeholder="例如，做一把攻击力 15、耐久 2000 的火焰长剑"
-            />
-            <button
-              type="submit"
-              disabled={aiBusy || !aiPrompt.trim()}
-              className="action primary w-full"
-            >
-              <Sparkles size={16} />
-              {aiBusy ? "生成中…" : "发送"}
-            </button>
-          </form>
-        </Panel>
-      )}
+      {tool === "ai" && <AssistantPanel assistant={assistant} onClose={closeTool} />}
       {(tool === "validation" || tool === "export") && (
         <ValidationPanel
           onClose={closeTool}
+          onRepair={
+            assistant.busy || assistant.draft
+              ? undefined
+              : (issue) => {
+                  assistant.prepareRepair(
+                    [
+                      "仅修复以下校验问题，先检查相关文件和引用，保留其他内容。",
+                      issue.path,
+                      issue.pointer,
+                      issue.code,
+                      issue.message,
+                    ]
+                      .filter(Boolean)
+                      .join("\n")
+                      .slice(0, 4000),
+                  );
+                  setTool("ai");
+                }
+          }
           onLocate={() => {
             closeTool();
             navigate("files", "edit");

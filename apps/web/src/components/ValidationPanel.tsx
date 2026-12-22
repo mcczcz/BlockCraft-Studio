@@ -1,6 +1,6 @@
 import type { ValidationIssue } from "@mc-studio/bedrock";
 import { findNodeAtLocation, parseTree, type ParseError } from "jsonc-parser";
-import { ArrowUpRight, CheckCircle2, Download } from "lucide-react";
+import { ArrowUpRight, CheckCircle2, Download, Sparkles } from "lucide-react";
 import { useProjectStore } from "../store/projectStore.js";
 import { Panel } from "./Panel.js";
 
@@ -27,9 +27,10 @@ interface Props {
   onClose: () => void;
   onLocate: () => void;
   onExport?: () => void;
+  onRepair?: (issue: ValidationIssue) => void;
 }
 
-export function ValidationPanel({ onClose, onLocate, onExport }: Props) {
+export function ValidationPanel({ onClose, onLocate, onExport, onRepair }: Props) {
   const { validation, snapshot, selectFile } = useProjectStore();
   const errors = validation.issues.filter((issue) => issue.severity === "error");
   const warnings = validation.issues.filter((issue) => issue.severity === "warning");
@@ -54,23 +55,33 @@ export function ValidationPanel({ onClose, onLocate, onExport }: Props) {
         {[...errors, ...warnings].map((issue, i) => {
           const entry = snapshot.files[issue.path];
           return (
-            <button
-              type="button"
-              key={issue.code + issue.path + i}
-              disabled={entry?.kind !== "text"}
-              onClick={() => {
-                if (entry?.kind !== "text") return;
-                selectFile(issue.path, issueRange(entry.content, issue));
-                onLocate();
-              }}
-              className={`block w-full rounded-xl border p-3 text-left enabled:hover:border-current ${issue.severity === "error" ? "border-red-400/20 bg-red-400/5 text-red-300" : "border-amber-400/20 bg-amber-400/5 text-amber-300"}`}
-            >
-              <span className="flex items-start justify-between gap-2">
-                <code className="text-xs">{issue.path}</code>
-                {entry?.kind === "text" && <ArrowUpRight size={16} className="shrink-0" />}
-              </span>
-              <span className="mt-1 block text-zinc-200">{issue.message}</span>
-            </button>
+            <div key={issue.code + issue.path + i} className="grid gap-1">
+              <button
+                type="button"
+                disabled={entry?.kind !== "text"}
+                onClick={() => {
+                  if (entry?.kind !== "text") return;
+                  selectFile(issue.path, issueRange(entry.content, issue));
+                  onLocate();
+                }}
+                className={`block w-full rounded-xl border p-3 text-left enabled:hover:border-current ${issue.severity === "error" ? "border-red-400/20 bg-red-400/5 text-red-300" : "border-amber-400/20 bg-amber-400/5 text-amber-300"}`}
+              >
+                <span className="flex items-start justify-between gap-2">
+                  <code className="text-xs">{issue.path}</code>
+                  {entry?.kind === "text" && <ArrowUpRight size={16} className="shrink-0" />}
+                </span>
+                <span className="mt-1 block text-zinc-200">{issue.message}</span>
+              </button>
+              {onRepair && (
+                <button
+                  type="button"
+                  className="action justify-self-end text-xs text-emerald-300"
+                  onClick={() => onRepair(issue)}
+                >
+                  <Sparkles size={14} />请 AI 修复此项
+                </button>
+              )}
+            </div>
           );
         })}
       </div>
