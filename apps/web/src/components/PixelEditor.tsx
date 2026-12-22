@@ -1,5 +1,19 @@
 import { PLACEHOLDER_PNG_BASE64 } from "@mc-studio/bedrock";
-import { Eraser, Grid2X2, PaintBucket, Pencil, Pipette, Redo2, Trash2, Undo2 } from "lucide-react";
+import {
+  Circle,
+  Eraser,
+  Grid2X2,
+  Minus,
+  PaintBucket,
+  Pencil,
+  Pipette,
+  Redo2,
+  RectangleHorizontal,
+  Trash2,
+  Undo2,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
 import { type PointerEvent, useEffect, useRef, useState } from "react";
 import { useProjectStore } from "../store/projectStore.js";
 import { Panel } from "./Panel.js";
@@ -9,6 +23,11 @@ const tools = {
   erase: { label: "橡皮", icon: Eraser },
   fill: { label: "填充", icon: PaintBucket },
   sample: { label: "取色", icon: Pipette },
+  line: { label: "直线", icon: Minus },
+  rect: { label: "矩形", icon: RectangleHorizontal },
+  rectFill: { label: "实心矩形", icon: Grid2X2 },
+  ellipse: { label: "椭圆", icon: Circle },
+  ellipseFill: { label: "实心椭圆", icon: Circle },
 };
 type Tool = keyof typeof tools;
 const colors = [
@@ -40,6 +59,7 @@ const colors = [
 type Point = { x: number; y: number };
 interface Stroke {
   from: Point;
+  start: Point;
   before: ImageData;
   tool: Tool;
 }
@@ -89,6 +109,11 @@ export function PixelEditor({ path, source, itemPath, shared = 0, onClose, onSav
   const [dimensions, setDimensions] = useState({ width: 16, height: 16 });
   const [ready, setReady] = useState(false);
   const [grid, setGrid] = useState(true);
+  const [brushSize, setBrushSize] = useState(1);
+  const [mirrorX, setMirrorX] = useState(false);
+  const [mirrorY, setMirrorY] = useState(false);
+  const [zoom, setZoom] = useState(1);
+  const [recent, setRecent] = useState<string[]>([]);
   const [name, setName] = useState(
     path
       ? path
@@ -112,6 +137,12 @@ export function PixelEditor({ path, source, itemPath, shared = 0, onClose, onSav
     ctx.clearRect(0, 0, small.width, small.height);
     ctx.drawImage(canvas.current!, 0, 0);
   }
+  function selectColor(value: string) {
+    setColor(value.slice(0, 7));
+    setAlpha(value.length === 9 ? Number.parseInt(value.slice(7, 9), 16) : 255);
+    if (tool !== "fill") setTool("pencil");
+    setRecent((list) => [value, ...list.filter((item) => item !== value)].slice(0, 12));
+  }
   useEffect(() => {
     const main = canvas.current!;
     const small = thumbnail.current!;
@@ -124,6 +155,20 @@ export function PixelEditor({ path, source, itemPath, shared = 0, onClose, onSav
       main.height = small.height = h;
       const ctx = main.getContext("2d", { willReadFrequently: true })!;
       if (image) ctx.drawImage(image, 0, 0);
+      if (image) {
+        const data = ctx.getImageData(0, 0, w, h).data;
+        const palette: string[] = [];
+        for (let i = 0; i < data.length && palette.length < 12; i += 4) {
+          if (!data[i + 3]) continue;
+          const value =
+            "#" +
+            [data[i], data[i + 1], data[i + 2], data[i + 3]]
+              .map((n) => n!.toString(16).padStart(2, "0"))
+              .join("");
+          if (!palette.includes(value)) palette.push(value);
+        }
+        setRecent(palette);
+      } else setRecent([]);
       setDimensions({ width: w, height: h });
       setPast([]);
       setFuture([]);
@@ -143,6 +188,28 @@ export function PixelEditor({ path, source, itemPath, shared = 0, onClose, onSav
       image.onerror = null;
     };
   }, [source, size, blank]);
+  useEffect(() => {
+    function shortcuts(event: KeyboardEvent) {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement)
+        return;
+      const shortcut: Record<string, Tool> = {
+        b: "pencil",
+        e: "erase",
+        g: "fill",
+        i: "sample",
+        l: "line",
+        r: "rect",
+        o: "ellipse",
+      };
+      const next = shortcut[event.key.toLowerCase()];
+      if (!next) return;
+      event.preventDefault();
+      setTool(next);
+    }
+    window.addEventListener("keydown", shortcuts);
+    return () => window.removeEventListener("keydown", shortcuts);
+  }, []);
 
   function close() {
     if (!dirty || window.confirm("要放弃未保存的绘制内容吗？")) onClose();
@@ -185,13 +252,97 @@ export function PixelEditor({ path, source, itemPath, shared = 0, onClose, onSav
     if (!current) return;
     const ctx = canvas.current!.getContext("2d")!;
     const { from } = current;
+    if (["line", "rect", "rectFill", "ellipse", "ellipseFill"].includes(current.tool)) {
+      const image = new ImageData(new Uint8ClampedArray(current.before.data), width, height);
+      ctx.putImageData(image, 0, 0);
+      const points: Point[] = [];
+      const add = (x: number, y: number) => {
+        for (let dy = 0; dy < brushSize; dy++)
+          for (let dx = 0; dx < brushSize; dx++) {
+            points.push({
+              x: Math.max(0, Math.min(width - 1, x + dx - Math.floor(brushSize / 2))),
+              y: Math.max(0, Math.min(height - 1, y + dy - Math.floor(brushSize / 2))),
+            });
+          }
+      };
+      const left = Math.min(current.start.x, to.x),
+        right = Math.max(current.start.x, to.x);
+      const top = Math.min(current.start.y, to.y),
+        bottom = Math.max(current.start.y, to.y);
+      if (current.tool === "line") {
+        const steps = Math.max(
+          Math.abs(to.x - current.start.x),
+          Math.abs(to.y - current.start.y),
+          1,
+        );
+        for (let i = 0; i <= steps; i++)
+          add(
+            Math.round(current.start.x + ((to.x - current.start.x) * i) / steps),
+            Math.round(current.start.y + ((to.y - current.start.y) * i) / steps),
+          );
+      } else if (current.tool === "rect" || current.tool === "rectFill") {
+        for (let y = top; y <= bottom; y++)
+          for (let x = left; x <= right; x++)
+            if (
+              current.tool === "rectFill" ||
+              x === left ||
+              x === right ||
+              y === top ||
+              y === bottom
+            )
+              add(x, y);
+      } else {
+        const rx = Math.max((right - left) / 2, 0.5),
+          ry = Math.max((bottom - top) / 2, 0.5),
+          cx = (left + right) / 2,
+          cy = (top + bottom) / 2;
+        const band = brushSize / Math.max(1, Math.min(rx, ry));
+        for (let y = top; y <= bottom; y++)
+          for (let x = left; x <= right; x++) {
+            const d = ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2;
+            if (
+              current.tool === "ellipseFill"
+                ? d <= 1
+                : d <= 1 && (rx <= 1 || ry <= 1 || d >= (1 - band) ** 2)
+            )
+              add(x, y);
+          }
+      }
+      ctx.fillStyle = rgba;
+      for (const p of points) {
+        for (const q of [
+          p,
+          ...(mirrorX ? [{ x: width - 1 - p.x, y: p.y }] : []),
+          ...(mirrorY ? [{ x: p.x, y: height - 1 - p.y }] : []),
+          ...(mirrorX && mirrorY ? [{ x: width - 1 - p.x, y: height - 1 - p.y }] : []),
+        ]) {
+          ctx.clearRect(q.x, q.y, 1, 1);
+          if (current.tool !== "erase") ctx.fillRect(q.x, q.y, 1, 1);
+        }
+      }
+      current.from = to;
+      preview();
+      return;
+    }
     const steps = Math.max(Math.abs(to.x - from.x), Math.abs(to.y - from.y), 1);
     ctx.fillStyle = rgba;
     for (let i = 0; i <= steps; i++) {
       const x = Math.round(from.x + ((to.x - from.x) * i) / steps);
       const y = Math.round(from.y + ((to.y - from.y) * i) / steps);
-      ctx.clearRect(x, y, 1, 1);
-      if (current.tool !== "erase") ctx.fillRect(x, y, 1, 1);
+      for (let dy = 0; dy < brushSize; dy++)
+        for (let dx = 0; dx < brushSize; dx++) {
+          const px = Math.max(0, Math.min(width - 1, x + dx - Math.floor(brushSize / 2))),
+            py = Math.max(0, Math.min(height - 1, y + dy - Math.floor(brushSize / 2)));
+          for (const q of [
+            { x: px, y: py },
+            ...(mirrorX ? [{ x: width - 1 - px, y: py }] : []),
+            ...(mirrorY ? [{ x: px, y: height - 1 - py }] : []),
+            ...(mirrorX && mirrorY ? [{ x: width - 1 - px, y: height - 1 - py }] : []),
+          ]) {
+            ctx.clearRect(q.x, q.y, 1, 1);
+            if (current.tool !== "erase") ctx.fillRect(q.x, q.y, 1, 1);
+          }
+        }
     }
     current.from = to;
     preview();
@@ -216,12 +367,13 @@ export function PixelEditor({ path, source, itemPath, shared = 0, onClose, onSav
       return;
     }
     e.currentTarget.setPointerCapture(e.pointerId);
-    stroke.current = { from: pos, before, tool: selected };
-    paint(pos);
+    stroke.current = { from: pos, start: pos, before, tool: selected };
+    if (!["line", "rect", "rectFill", "ellipse", "ellipseFill"].includes(selected)) paint(pos);
   }
   function end() {
     if (!stroke.current) return;
-    remember(stroke.current.before);
+    const { before } = stroke.current;
+    remember(before);
     stroke.current = null;
   }
   function save() {
@@ -267,6 +419,21 @@ export function PixelEditor({ path, source, itemPath, shared = 0, onClose, onSav
                   >
                     <Icon size={16} />
                     <span className="hidden lg:inline">{label}</span>
+                    <kbd className="hidden text-[10px] text-zinc-500 xl:inline">
+                      {id === "pencil"
+                        ? "B"
+                        : id === "erase"
+                          ? "E"
+                          : id === "fill"
+                            ? "G"
+                            : id === "sample"
+                              ? "I"
+                              : id === "line"
+                                ? "L"
+                                : id === "rect" || id === "rectFill"
+                                  ? "R"
+                                  : "O"}
+                    </kbd>
                   </button>
                 );
               })}
@@ -316,8 +483,42 @@ export function PixelEditor({ path, source, itemPath, shared = 0, onClose, onSav
               >
                 <Trash2 size={16} />
               </button>
+              <span className="mx-1 h-5 w-px bg-zinc-700" />
+              <label className="flex items-center gap-1 text-xs text-zinc-400">
+                笔刷
+                <select
+                  aria-label="笔刷大小"
+                  className="control min-h-8 w-16 px-1"
+                  value={brushSize}
+                  onChange={(e) => setBrushSize(Number(e.target.value))}
+                >
+                  {[1, 2, 3, 4, 5, 8].map((value) => (
+                    <option key={value} value={value}>
+                      {value} px
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                type="button"
+                className="action px-2 text-xs"
+                aria-pressed={mirrorX}
+                title="水平镜像"
+                onClick={() => setMirrorX(!mirrorX)}
+              >
+                ↔
+              </button>
+              <button
+                type="button"
+                className="action px-2 text-xs"
+                aria-pressed={mirrorY}
+                title="垂直镜像"
+                onClick={() => setMirrorY(!mirrorY)}
+              >
+                ↕
+              </button>
             </div>
-            <div className="grid flex-1 place-items-center p-4">
+            <div className="grid min-h-0 flex-1 place-items-center overflow-auto p-4">
               <div
                 className="alpha-board relative ring-1 ring-zinc-700"
                 style={{
@@ -325,7 +526,7 @@ export function PixelEditor({ path, source, itemPath, shared = 0, onClose, onSav
                   width: "100%",
                   maxWidth:
                     "min(" +
-                    580 * Math.min(1, width / height) +
+                    580 * zoom * Math.min(1, width / height) +
                     "px," +
                     (58 * width) / height +
                     "dvh)",
@@ -378,6 +579,35 @@ export function PixelEditor({ path, source, itemPath, shared = 0, onClose, onSav
               <span>
                 {width} × {height} px
               </span>
+              <span className="flex items-center gap-1">
+                <button
+                  type="button"
+                  className="action min-h-7 px-1"
+                  aria-label="缩小画布"
+                  onClick={() => setZoom(Math.max(0.5, Math.round((zoom - 0.25) * 4) / 4))}
+                >
+                  <ZoomOut size={14} />
+                </button>
+                <input
+                  aria-label="画布缩放"
+                  type="range"
+                  min=".5"
+                  max="4"
+                  step=".25"
+                  className="w-16 accent-emerald-400"
+                  value={zoom}
+                  onChange={(e) => setZoom(Number(e.target.value))}
+                />
+                <button
+                  type="button"
+                  className="action min-h-7 px-1"
+                  aria-label="放大画布"
+                  onClick={() => setZoom(Math.min(4, Math.round((zoom + 0.25) * 4) / 4))}
+                >
+                  <ZoomIn size={14} />
+                </button>
+                {Math.round(zoom * 100)}%
+              </span>
             </div>
           </div>
           <div className="space-y-5 border-ink/8 p-4 md:border-l">
@@ -422,11 +652,7 @@ export function PixelEditor({ path, source, itemPath, shared = 0, onClose, onSav
                   className="size-10 cursor-pointer rounded-lg bg-transparent"
                   type="color"
                   value={color}
-                  onChange={(e) => {
-                    setColor(e.target.value);
-                    if (!alpha) setAlpha(255);
-                    if (tool !== "fill") setTool("pencil");
-                  }}
+                  onChange={(e) => selectColor(e.target.value)}
                 />
                 <code className="text-xs uppercase">{color}</code>
                 <span className="ml-auto text-xs text-zinc-400">
@@ -451,13 +677,32 @@ export function PixelEditor({ path, source, itemPath, shared = 0, onClose, onSav
                     aria-pressed={color === value}
                     className="aspect-square rounded-md aria-pressed:ring-2 aria-pressed:ring-ink aria-pressed:ring-offset-2 aria-pressed:ring-offset-zinc-900"
                     style={{ backgroundColor: value }}
-                    onClick={() => {
-                      setColor(value);
-                      if (!alpha) setAlpha(255);
-                      if (tool !== "fill") setTool("pencil");
-                    }}
+                    onClick={() => selectColor(value)}
                   />
                 ))}
+              </div>
+              {!!recent.length && (
+                <div className="space-y-2">
+                  <p className="text-xs text-zinc-400">原图与最近使用</p>
+                  <div className="grid grid-cols-8 gap-1.5">
+                    {recent.map((value) => (
+                      <button
+                        key={value}
+                        type="button"
+                        title={value}
+                        aria-label={"取色 " + value}
+                        aria-pressed={rgba === value}
+                        className="alpha-board aspect-square rounded border border-ink/15 aria-pressed:ring-2 aria-pressed:ring-emerald-400"
+                        style={{ backgroundColor: value }}
+                        onClick={() => selectColor(value.slice(0, 7) + (value.slice(7) || "ff"))}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
+              <div className="rounded-lg border border-ink/8 bg-zinc-950/60 p-2 text-xs text-zinc-400">
+                右键临时擦除 · {mirrorX || mirrorY ? "镜像绘制已开启" : "镜像绘制已关闭"} ·{" "}
+                {brushSize} px 笔刷
               </div>
             </div>
             <div className="space-y-3 border-t border-ink/8 pt-4">
