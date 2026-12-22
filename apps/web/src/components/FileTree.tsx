@@ -1,210 +1,310 @@
 import {
-  ChevronDown,
-  ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
-  FileCode2,
-  FileJson,
-  FileText,
-  Folder,
-  FolderOpen,
-  Image as ImageIcon,
+  FilePlus2,
+  FolderPlus,
+  LocateFixed,
+  Search,
+  Upload,
+  X,
 } from "lucide-react";
-import { useMemo, useState } from "react";
-
-interface FolderTreeNode {
-  kind: "folder";
-  name: string;
-  path: string;
-  children: TreeNode[];
-}
-
-interface FileTreeNode {
-  kind: "file";
-  name: string;
-  path: string;
-}
-
-type TreeNode = FolderTreeNode | FileTreeNode;
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useProjectStore } from "../store/projectStore.js";
+import { FileDialog } from "./FileDialog.js";
+import { FileMenu, type MenuTarget } from "./FileMenu.js";
+import { FileRows } from "./FileRows.js";
+import { FileSearchResults } from "./FileSearchResults.js";
+import {
+  type FileRequest,
+  type changeFiles,
+  downloadFile,
+  folderPaths,
+  parentPath,
+  within,
+} from "./fileOperations.js";
 
 interface FileTreeProps {
   title: string;
   paths: string[];
+  resourcesOnly: boolean;
   selectedPath: string | null;
-  onSelectFile: (path: string) => void;
+  onSelectFile: (path: string, range?: { start: number; end: number }) => void;
 }
 
-function buildTree(paths: string[]): { nodes: TreeNode[]; allFolderPaths: string[] } {
-  const root: FolderTreeNode = { kind: "folder", name: "", path: "", children: [] };
-  const folderMap = new Map<string, FolderTreeNode>();
-  folderMap.set("", root);
+const tool =
+  "grid size-7 shrink-0 place-items-center rounded-md text-zinc-400 hover:bg-ink/8 hover:text-ink disabled:opacity-35";
 
-  for (const fullPath of paths) {
-    const parts = fullPath.split("/");
-    let currentFolder = root;
-    let accum = "";
-
-    for (let i = 0; i < parts.length; i += 1) {
-      const part = parts[i];
-      if (!part) continue;
-      const isLast = i === parts.length - 1;
-      accum = accum ? `${accum}/${part}` : part;
-
-      if (isLast) {
-        currentFolder.children.push({ kind: "file", name: part, path: fullPath });
-      } else {
-        let nextFolder = folderMap.get(accum);
-        if (!nextFolder) {
-          nextFolder = { kind: "folder", name: part, path: accum, children: [] };
-          folderMap.set(accum, nextFolder);
-          currentFolder.children.push(nextFolder);
-        }
-        currentFolder = nextFolder;
-      }
+export function FileTree({
+  title,
+  paths,
+  resourcesOnly,
+  selectedPath,
+  onSelectFile,
+}: FileTreeProps) {
+  const { user, projectId, snapshot, applySnapshot } = useProjectStore();
+  const storageKey = "studio-folders:" + (user?.id ?? "guest") + ":" + projectId;
+  const [localDirs, setLocalDirs] = useState<string[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(storageKey) ?? "[]");
+    } catch {
+      return [];
     }
-  }
+  });
+  const folders = useMemo(
+    () =>
+      folderPaths(paths, [
+        ...(resourcesOnly ? ["RP"] : ["BP", "RP"]),
+        ...localDirs.filter(
+          (dir) => (!resourcesOnly || within(dir, "RP")) && !Object.hasOwn(snapshot.files, dir),
+        ),
+      ]),
+    [paths, resourcesOnly, localDirs, snapshot],
+  );
+  const [active, setActive] = useState("");
+  const [query, setQuery] = useState("");
+  const [content, setContent] = useState(false);
+  const [collapsed, setCollapsed] = useState(new Set<string>());
+  const [menu, setMenu] = useState<MenuTarget | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
+  const [request, setRequest] = useState<FileRequest | null>(null);
+  const [notice, setNotice] = useState("");
+  const search = useRef<HTMLInputElement>(null);
+  const tree = useRef<HTMLDivElement>(null);
+  const filter = query.trim().toLowerCase();
+  const visible = useMemo(() => {
+    if (!filter || content) return { paths, folders };
+    const matches = (path: string) => path.toLowerCase().includes(filter);
+    const files = paths.filter(matches);
+    return { paths: files, folders: folderPaths(files, folders.filter(matches)) };
+  }, [filter, content, paths, folders]);
+  const currentFolder =
+    active && folders.includes(active) ? active : parentPath(selectedPath ?? "");
+  const directory =
+    within(currentFolder, "RP") || within(currentFolder, "BP")
+      ? currentFolder
+      : resourcesOnly
+        ? "RP"
+        : "BP";
+  const allCollapsed = folders.every((path) => collapsed.has(path));
 
-  function sortNodes(nodes: TreeNode[]): TreeNode[] {
-    nodes.sort((a, b) => {
-      if (a.kind !== b.kind) return a.kind === "folder" ? -1 : 1;
-      return a.name.localeCompare(b.name);
+  const reveal = useCallback((path: string) => {
+    setCollapsed((previous) => new Set([...previous].filter((dir) => !within(path, dir))));
+    requestAnimationFrame(() => {
+      tree.current
+        ?.querySelector('[data-path="' + CSS.escape(path) + '"]')
+        ?.scrollIntoView({ block: "nearest" });
     });
-    for (const node of nodes) {
-      if (node.kind === "folder") {
-        sortNodes(node.children);
-      }
+  }, []);
+  useEffect(() => {
+    setActive("");
+    if (selectedPath) reveal(selectedPath);
+  }, [selectedPath, reveal]);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(""), 3000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
+  function toggle(path: string) {
+    setActive(path);
+    if (filter) {
+      setQuery("");
+      reveal(path);
+      return;
     }
-    return nodes;
+    const next = new Set(collapsed);
+    if (!next.delete(path)) next.add(path);
+    setCollapsed(next);
   }
 
-  sortNodes(root.children);
-  const allFolderPaths = Array.from(folderMap.keys()).filter(Boolean);
-  return { nodes: root.children, allFolderPaths };
-}
-
-function renderFileIcon(name: string) {
-  const lower = name.toLowerCase();
-  if (lower.endsWith(".json")) {
-    return <FileJson className="h-3.5 w-3.5 shrink-0 text-amber-400/90" />;
-  }
-  if (lower.endsWith(".png") || lower.endsWith(".tga") || lower.endsWith(".jpg")) {
-    return <ImageIcon className="h-3.5 w-3.5 shrink-0 text-sky-400/90" />;
-  }
-  if (lower.endsWith(".lang") || lower.endsWith(".txt")) {
-    return <FileText className="h-3.5 w-3.5 shrink-0 text-zinc-400" />;
-  }
-  return <FileCode2 className="h-3.5 w-3.5 shrink-0 text-emerald-400/80" />;
-}
-
-export function FileTree({ title, paths, selectedPath, onSelectFile }: FileTreeProps) {
-  const { nodes, allFolderPaths } = useMemo(() => buildTree(paths), [paths]);
-  // Track collapsed folders so newly created folders start expanded by default (VS Code-friendly)
-  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
-
-  function toggleFolder(folderPath: string) {
-    setCollapsed((prev) => {
-      const next = new Set(prev);
-      if (next.has(folderPath)) {
-        next.delete(folderPath);
-      } else {
-        next.add(folderPath);
-      }
-      return next;
-    });
-  }
-
-  const allCollapsed =
-    allFolderPaths.length > 0 && allFolderPaths.every((folderPath) => collapsed.has(folderPath));
-
-  function toggleAll() {
-    if (allCollapsed) {
-      setCollapsed(new Set());
-    } else {
-      setCollapsed(new Set(allFolderPaths));
-    }
-  }
-
-  function renderNode(node: TreeNode, depth: number) {
-    const paddingLeft = 8 + depth * 14;
-
-    if (node.kind === "folder") {
-      const isOpen = !collapsed.has(node.path);
-      return (
-        <li key={node.path}>
-          <button
-            type="button"
-            onClick={() => toggleFolder(node.path)}
-            style={{ paddingLeft }}
-            className="group flex w-full items-center gap-1 rounded py-1 pr-2 text-left text-xs text-zinc-300 hover:bg-zinc-800/80"
-          >
-            {isOpen ? (
-              <ChevronDown className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
-            ) : (
-              <ChevronRight className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
-            )}
-            {isOpen ? (
-              <FolderOpen className="h-3.5 w-3.5 shrink-0 text-emerald-400/80" />
-            ) : (
-              <Folder className="h-3.5 w-3.5 shrink-0 text-emerald-500/70" />
-            )}
-            <span className="truncate font-medium">{node.name}</span>
-          </button>
-
-          {isOpen && (
-            <ul className="relative">
-              <span
-                aria-hidden="true"
-                style={{ left: paddingLeft + 6 }}
-                className="pointer-events-none absolute top-0 bottom-0 w-px bg-zinc-800/80"
-              />
-              {node.children.map((child) => renderNode(child, depth + 1))}
-            </ul>
-          )}
-        </li>
-      );
+  function finish(result: ReturnType<typeof changeFiles>, path: string) {
+    const files = result.snapshot.files;
+    const derived = new Set(folderPaths(Object.keys(files), ["BP", "RP"]));
+    const empty = result.folders.filter((dir) => !derived.has(dir));
+    if (resourcesOnly) empty.push(...localDirs.filter((dir) => !within(dir, "RP")));
+    setLocalDirs(empty);
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(empty));
+    } catch {
+      setNotice("浏览器无法保存空目录，关闭页面后空目录将丢失。");
     }
 
-    const isSelected = selectedPath === node.path;
-    return (
-      <li key={node.path}>
-        <button
-          type="button"
-          onClick={() => onSelectFile(node.path)}
-          style={{ paddingLeft: paddingLeft + 16 }}
-          className={`flex w-full items-center gap-1.5 rounded py-1 pr-2 text-left text-xs ${
-            isSelected ? "bg-emerald-600/20 text-emerald-300" : "text-zinc-300 hover:bg-zinc-800/80"
-          }`}
-        >
-          {renderFileIcon(node.name)}
-          <span className="truncate">{node.name}</span>
-        </button>
-      </li>
-    );
+    const previous = useProjectStore.getState().selectedPath;
+    const selected = result.open ?? (previous && result.mapPath(previous));
+    const changed =
+      Object.keys(files).length !== Object.keys(snapshot.files).length ||
+      Object.keys(files).some((key) => snapshot.files[key] !== files[key]);
+    if (changed) applySnapshot(result.snapshot, selected);
+    setRequest(null);
+    setQuery("");
+    setActive(result.folders.includes(path) ? path : "");
+    if (path) reveal(path);
+    if (result.open) onSelectFile(result.open);
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex items-center justify-between px-3 py-2 text-xs font-semibold text-zinc-400">
-        <span className="flex items-center gap-1.5">
-          <FolderOpen className="h-3.5 w-3.5" />
-          {title} ({paths.length})
+    <div ref={tree} className="flex min-h-0 flex-1 flex-col">
+      <div className="flex flex-wrap items-center justify-between gap-1 px-2 py-1.5">
+        <span className="pl-1 text-xs font-semibold text-zinc-300">
+          {title} <span className="font-normal text-zinc-400">{paths.length}</span>
         </span>
-        <button
-          type="button"
-          onClick={toggleAll}
-          title={allCollapsed ? "展开全部文件夹" : "折叠全部文件夹"}
-          className="rounded p-1 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200"
-        >
-          {allCollapsed ? (
-            <ChevronsUpDown className="h-3.5 w-3.5" />
-          ) : (
-            <ChevronsDownUp className="h-3.5 w-3.5" />
-          )}
-        </button>
+        <div className="flex">
+          <button
+            type="button"
+            className={tool}
+            title={"在 " + directory + " 新建文件"}
+            aria-label="新建文件"
+            onClick={() => setRequest({ action: "file", path: directory })}
+          >
+            <FilePlus2 size={15} />
+          </button>
+          <button
+            type="button"
+            className={tool}
+            title={"在 " + directory + " 新建文件夹"}
+            aria-label="新建文件夹"
+            onClick={() => setRequest({ action: "folder", path: directory })}
+          >
+            <FolderPlus size={15} />
+          </button>
+          <button
+            type="button"
+            className={tool}
+            title={"导入文件到 " + directory}
+            aria-label="导入文件"
+            onClick={() => setRequest({ action: "import", path: directory })}
+          >
+            <Upload size={15} />
+          </button>
+          <button
+            type="button"
+            className={tool}
+            title="定位当前文件"
+            disabled={!selectedPath}
+            onClick={() => {
+              setQuery("");
+              setActive("");
+              if (selectedPath) reveal(selectedPath);
+            }}
+          >
+            <LocateFixed size={15} />
+          </button>
+          <button
+            type="button"
+            className={tool}
+            title={allCollapsed ? "展开全部文件夹" : "折叠全部文件夹"}
+            onClick={() => {
+              setQuery("");
+              setCollapsed(new Set(allCollapsed ? [] : folders));
+            }}
+          >
+            {allCollapsed ? <ChevronsUpDown size={15} /> : <ChevronsDownUp size={15} />}
+          </button>
+        </div>
       </div>
-      <ul className="flex-1 overflow-y-auto px-1.5 pb-3 select-none">
-        {nodes.map((node) => renderNode(node, 0))}
-      </ul>
+      <div className="mx-2 mb-2 flex items-center rounded-lg border border-ink/10 bg-zinc-950/70 pl-2 text-zinc-400 focus-within:border-emerald-500">
+        <Search size={14} className="shrink-0" />
+        <input
+          ref={search}
+          className="min-h-8 w-full min-w-0 px-2 text-xs text-zinc-200 focus-visible:outline-none"
+          aria-label={content ? "搜索文件内容" : "搜索文件名或路径"}
+          placeholder={content ? "搜索文件内容" : "搜索文件名或路径"}
+          spellCheck={false}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") setQuery("");
+            if (
+              !content &&
+              filter &&
+              e.key === "Enter" &&
+              !e.nativeEvent.isComposing &&
+              visible.paths[0]
+            )
+              onSelectFile(visible.paths[0]);
+          }}
+        />
+        {query && (
+          <button
+            type="button"
+            className={tool}
+            title="清空搜索"
+            onClick={() => {
+              setQuery("");
+              search.current?.focus();
+            }}
+          >
+            <X size={14} />
+          </button>
+        )}
+        <div className="mr-1 flex shrink-0 gap-0.5 border-l border-ink/8 pl-1">
+          {["路径", "内容"].map((label, index) => (
+            <button
+              type="button"
+              key={label}
+              aria-pressed={content === (index === 1)}
+              title={index ? "搜索所有文本文件的内容" : "搜索文件名或路径"}
+              className="rounded px-1.5 py-1 text-[11px] hover:text-ink aria-pressed:bg-emerald-400/15 aria-pressed:text-emerald-300"
+              onClick={() => {
+                setContent(index === 1);
+                search.current?.focus();
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      {notice && (
+        <p role="status" className="break-all px-3 pb-2 text-xs text-emerald-300">
+          {notice}
+        </p>
+      )}
+      {content && filter ? (
+        <FileSearchResults paths={paths} query={query} onSelect={onSelectFile} />
+      ) : !visible.folders.length && !visible.paths.length ? (
+        <p className="p-4 text-center text-xs text-zinc-400">未找到文件或目录</p>
+      ) : (
+        <FileRows
+          {...visible}
+          query={filter}
+          collapsed={collapsed}
+          selected={selectedPath}
+          activeFolder={active}
+          onToggle={toggle}
+          onSelect={(path) => {
+            setActive("");
+            onSelectFile(path);
+          }}
+          onMenu={setMenu}
+          onRequest={setRequest}
+        />
+      )}
+      {menu && (
+        <FileMenu
+          target={menu}
+          onClose={closeMenu}
+          onRequest={setRequest}
+          onDownload={() => downloadFile(menu.path, snapshot.files[menu.path]!)}
+          onCopyPath={async () => {
+            try {
+              await navigator.clipboard.writeText(menu.path);
+              setNotice("已复制路径");
+            } catch {
+              setNotice("无法访问剪贴板，请手动复制 " + menu.path);
+            }
+          }}
+        />
+      )}
+      {request && (
+        <FileDialog
+          request={request}
+          folders={folders}
+          resourcesOnly={resourcesOnly}
+          onDone={finish}
+          onClose={() => setRequest(null)}
+        />
+      )}
     </div>
   );
 }

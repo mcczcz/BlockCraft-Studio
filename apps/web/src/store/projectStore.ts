@@ -82,7 +82,7 @@ interface ProjectState extends ProjectData {
     path: string,
     patch: { menuCategory?: ItemMenuCategory; displayNameZh?: string; displayNameEn?: string },
   ) => void;
-  applySnapshot: (snapshot: VfsSnapshot) => void;
+  applySnapshot: (snapshot: VfsSnapshot, selectedPath?: string | null) => void;
   restoreVersion: (project: ProjectData) => void;
   historyError: boolean;
 
@@ -304,11 +304,16 @@ export const useProjectStore = create<ProjectState>((set, get) => {
       updateItemMeta(vfs, path, patch);
       commit(vfs, {}, path + ":" + Object.keys(patch).join());
     },
-    applySnapshot(snapshot) {
+    applySnapshot(snapshot, selectedPath) {
       const vfs = VirtualFileSystem.fromSnapshot(snapshot);
       const selected = get().selectedPath;
       commit(vfs, {
-        selectedPath: selected && vfs.has(selected) ? selected : (vfs.listFiles()[0] ?? null),
+        selectedPath:
+          selectedPath !== undefined
+            ? selectedPath
+            : selected && vfs.has(selected)
+              ? selected
+              : (vfs.listFiles()[0] ?? null),
       });
     },
     restoreVersion(project) {
