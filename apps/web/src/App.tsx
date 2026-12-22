@@ -114,7 +114,13 @@ export function App() {
   function openProject(resume: boolean) {
     closeTool();
     const path = useProjectStore.getState().selectedPath;
+    const definition =
+      path &&
+      modules.find(
+        (entry) => (entry.id === "blocks" || entry.id === "loot_tables") && entry.matches(path),
+      );
     if (!resume || !path) navigate("overview");
+    else if (definition) navigate(definition.id, "edit");
     else if (isItemFilePath(path)) navigate("items", "edit");
     else navigate(String(path).startsWith("RP/") ? "resources" : "files", "edit");
   }

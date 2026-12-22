@@ -1,0 +1,402 @@
+import { ArrowUpRight, Plus, Trash2 } from "lucide-react";
+import { useState } from "react";
+import { useProjectStore } from "../store/projectStore.js";
+import type { Navigate } from "../workspace.js";
+import { BlockTexture } from "./BlockTexture.js";
+import { CreateDefinition, Field, NumberField } from "./DefinitionForm.js";
+import { Panel } from "./Panel.js";
+import {
+  type Row,
+  blockInfo,
+  isRow,
+  obj,
+  str,
+  tablePaths,
+  translation,
+  withComponents,
+} from "./blockLoot.js";
+
+const categories: Record<string, string> = {
+  construction: "建筑",
+  nature: "自然",
+  items: "物品",
+  equipment: "装备",
+  none: "隐藏",
+};
+const catalog: Record<
+  string,
+  {
+    label: string;
+    initial: unknown;
+    max?: number;
+    decimal?: boolean;
+    field?: string;
+    unit?: string;
+  }
+> = {
+  "minecraft:destructible_by_mining": {
+    label: "挖掘破坏",
+    initial: { seconds_to_destroy: 1.5 },
+    field: "seconds_to_destroy",
+    unit: "破坏时间（秒）",
+    decimal: true,
+  },
+  "minecraft:destructible_by_explosion": {
+    label: "爆炸破坏",
+    initial: { explosion_resistance: 6 },
+    field: "explosion_resistance",
+    unit: "爆炸抗性",
+    decimal: true,
+  },
+  "minecraft:light_emission": { label: "发光强度", initial: 15, max: 15 },
+  "minecraft:light_dampening": { label: "光照衰减", initial: 0, max: 15 },
+  "minecraft:friction": { label: "摩擦系数", initial: 0.4, max: 0.9, decimal: true },
+  "minecraft:map_color": { label: "地图颜色", initial: "#808080" },
+  "minecraft:collision_box": { label: "碰撞箱", initial: true },
+  "minecraft:selection_box": { label: "选择框", initial: true },
+  "minecraft:flammable": {
+    label: "可燃性",
+    initial: { catch_chance_modifier: 5, destroy_chance_modifier: 20 },
+  },
+  "minecraft:replaceable": { label: "允许替换", initial: {} },
+};
+const dedicated = new Set([
+  "minecraft:geometry",
+  "minecraft:material_instances",
+  "minecraft:loot",
+  "minecraft:display_name",
+]);
+
+function ComponentField({
+  id,
+  value,
+  change,
+  code,
+}: { id: string; value: unknown; change: (v: unknown) => void; code: () => void }) {
+  const spec = catalog[id];
+  if (spec && typeof value === "number" && typeof spec.initial === "number")
+    return (
+      <NumberField
+        label={spec.max ? "取值 0 – " + spec.max : "数值"}
+        value={value}
+        max={spec.max}
+        step={spec.decimal ? "any" : 1}
+        onChange={change}
+      />
+    );
+  if (spec?.field && (typeof value === "boolean" || isRow(value))) {
+    const field = spec.field;
+    const current = obj(value)[field];
+    return (
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="破坏方式">
+          <select
+            className="control"
+            value={typeof value === "boolean" ? String(value) : "custom"}
+            onChange={(e) =>
+              change(e.target.value === "custom" ? spec.initial : e.target.value === "true")
+            }
+          >
+            <option value="custom">自定义</option>
+            <option value="true">允许</option>
+            <option value="false">禁止</option>
+          </select>
+        </Field>
+        {isRow(value) && (
+          <NumberField
+            label={spec.unit!}
+            value={typeof current === "number" ? current : 0}
+            step="any"
+            onChange={(n) => change({ ...value, [field]: n })}
+          />
+        )}
+      </div>
+    );
+  }
+  if (id === "minecraft:flammable" && isRow(value))
+    return (
+      <div className="grid gap-3 sm:grid-cols-2">
+        {Object.entries({
+          catch_chance_modifier: "着火概率系数",
+          destroy_chance_modifier: "烧毁概率系数",
+        }).map(([key, label]) => (
+          <NumberField
+            key={key}
+            label={label}
+            value={Number(value[key] ?? 0)}
+            onChange={(n) => change({ ...value, [key]: n })}
+          />
+        ))}
+      </div>
+    );
+  if (spec && typeof value === "boolean")
+    return (
+      <select
+        className="control w-full"
+        aria-label={spec.label}
+        value={String(value)}
+        onChange={(e) => change(e.target.value === "true")}
+      >
+        <option value="true">开启</option>
+        <option value="false">关闭</option>
+      </select>
+    );
+  if (id === "minecraft:map_color" && typeof value === "string")
+    return (
+      <div className="flex gap-2">
+        <input
+          aria-label="选择地图颜色"
+          type="color"
+          className="size-10"
+          value={value}
+          onChange={(e) => change(e.target.value)}
+        />
+        <input
+          aria-label="地图颜色代码"
+          className="control flex-1"
+          value={value}
+          onChange={(e) => change(e.target.value)}
+        />
+      </div>
+    );
+  if (id === "minecraft:replaceable") return <span className="chip">已启用</span>;
+  return (
+    <details className="text-sm text-zinc-400">
+      <summary className="cursor-pointer">查看原始配置</summary>
+      <pre className="my-2 overflow-auto rounded-lg bg-zinc-950 p-3 text-xs">
+        {JSON.stringify(value, null, 2)}
+      </pre>
+      <button type="button" className="action text-emerald-300" onClick={code}>
+        在 JSON 中编辑
+      </button>
+    </details>
+  );
+}
+
+export function BlockGuiEditor({
+  doc,
+  path,
+  save,
+  navigate,
+}: { doc: Row; path: string; save: (doc: Row) => void; navigate: Navigate }) {
+  const { snapshot, updateTextFile, selectFile } = useProjectStore();
+  const [panel, setPanel] = useState<"components" | "loot" | null>(null);
+  const [search, setSearch] = useState("");
+  const { body, description, identifier, components, key } = blockInfo(doc);
+  const menu = obj(description.menu_category);
+  const category = str(menu.category);
+  const names = Object.keys(components).filter((id) => !dedicated.has(id));
+  const tables = tablePaths(snapshot);
+  const loot = str(components["minecraft:loot"]);
+  const linked = tables.includes("BP/" + loot);
+  const explicitName = str(components["minecraft:display_name"]);
+  const localized =
+    !explicitName ||
+    explicitName.startsWith("tile.") ||
+    ["zh_CN", "en_US"].some((locale) => translation(snapshot, locale, key).value);
+  function setComponent(id: string, value: unknown) {
+    save(withComponents(doc, { [id]: value }));
+  }
+  return (
+    <div className="page grid items-start gap-4 lg:grid-cols-[minmax(17rem,1fr)_minmax(0,2fr)] lg:gap-6">
+      <div className="min-w-0 space-y-4">
+        <section className="surface space-y-4">
+          <h2 className="font-semibold">基本信息</h2>
+          <div className="space-y-1 text-xs text-zinc-400">
+            <code className="block break-all text-emerald-300">{identifier}</code>
+            方块格式 {str(doc.format_version)}
+          </div>
+          {localized ? (
+            [
+              ["zh_CN", "中文显示名"],
+              ["en_US", "英文显示名"],
+            ].map(([locale, label]) => {
+              const lang = translation(snapshot, locale!, key);
+              return (
+                <Field key={locale} label={label!}>
+                  <input
+                    className="control"
+                    value={lang.value}
+                    placeholder={identifier}
+                    onChange={(e) => updateTextFile(lang.path, lang.set(e.target.value))}
+                  />
+                </Field>
+              );
+            })
+          ) : (
+            <Field label="显示名或翻译键">
+              <input
+                className="control"
+                value={explicitName}
+                onChange={(e) => setComponent("minecraft:display_name", e.target.value)}
+              />
+            </Field>
+          )}
+          <Field label="创造栏分类">
+            <select
+              className="control"
+              value={category}
+              onChange={(e) =>
+                save({
+                  ...doc,
+                  "minecraft:block": {
+                    ...body,
+                    description: {
+                      ...description,
+                      menu_category: { ...menu, category: e.target.value },
+                    },
+                  },
+                })
+              }
+            >
+              {!categories[category] && (
+                <option value={category} disabled>
+                  {category || "未指定"}
+                </option>
+              )}
+              {Object.entries(categories).map(([id, label]) => (
+                <option key={id} value={id}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </Field>
+        </section>
+        <BlockTexture path={path} doc={doc} save={save} />
+      </div>
+      <div className="min-w-0 space-y-4">
+        <section className="surface space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-semibold">破坏掉落</h2>
+            <button type="button" className="action ghost-outline" onClick={() => setPanel("loot")}>
+              <Plus size={16} />
+              新建并绑定
+            </button>
+          </div>
+          <Field label="战利品表">
+            <select
+              className="control"
+              value={loot}
+              onChange={(e) => setComponent("minecraft:loot", e.target.value || undefined)}
+            >
+              <option value="">默认掉落（未绑定）</option>
+              {loot && !linked && <option value={loot}>{loot} · 项目外</option>}
+              {tables.map((file) => (
+                <option key={file} value={file.slice(3)}>
+                  {file.slice(3)}
+                </option>
+              ))}
+            </select>
+          </Field>
+          {linked ? (
+            <button
+              type="button"
+              className="action text-emerald-300"
+              onClick={() => {
+                selectFile("BP/" + loot);
+                navigate("loot_tables", "edit");
+              }}
+            >
+              编辑战利品表
+              <ArrowUpRight size={15} />
+            </button>
+          ) : loot ? (
+            <p className="text-xs text-amber-300">项目内找不到此表，请核对路径或外部依赖。</p>
+          ) : (
+            <p className="text-xs text-zinc-400">绑定空表可让方块被破坏时不掉落物品。</p>
+          )}
+        </section>
+        <section className="surface">
+          <div className="mb-3 flex items-center gap-2">
+            <h2 className="font-semibold">方块组件</h2>
+            <span className="chip">{names.length}</span>
+            <button
+              type="button"
+              className="action primary ml-auto"
+              onClick={() => {
+                setSearch("");
+                setPanel("components");
+              }}
+            >
+              <Plus size={16} />
+              添加组件
+            </button>
+          </div>
+          {!names.length && (
+            <p className="py-4 text-sm text-zinc-400">添加组件来设置挖掘、发光或碰撞属性。</p>
+          )}
+          {names.map((id) => (
+            <div key={id} className="space-y-3 border-t border-ink/8 py-4">
+              <div className="flex items-center gap-2">
+                <div className="min-w-0 flex-1">
+                  <h3 className="break-all font-medium">{catalog[id]?.label ?? id}</h3>
+                  {catalog[id] && (
+                    <code className="block break-all text-xs text-zinc-400">{id}</code>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  className="action danger"
+                  aria-label={"移除" + (catalog[id]?.label ?? id)}
+                  onClick={() => {
+                    if (window.confirm("移除组件 " + id + "？")) setComponent(id, undefined);
+                  }}
+                >
+                  <Trash2 size={16} />
+                </button>
+              </div>
+              <ComponentField
+                id={id}
+                value={components[id]}
+                change={(v) => setComponent(id, v)}
+                code={() => navigate("blocks", "code")}
+              />
+            </div>
+          ))}
+        </section>
+      </div>
+      {panel === "loot" && (
+        <CreateDefinition
+          kind="loot_tables"
+          bind={{ path, doc }}
+          onClose={() => setPanel(null)}
+          onCreated={() => setPanel(null)}
+        />
+      )}
+      {panel === "components" && (
+        <Panel title="添加方块组件" layout="picker" onClose={() => setPanel(null)}>
+          <div className="space-y-3 p-4">
+            <input
+              type="search"
+              aria-label="搜索方块组件"
+              className="control w-full"
+              placeholder="搜索组件名称或 ID"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+            <div className="grid gap-2 sm:grid-cols-2">
+              {Object.entries(catalog)
+                .filter(([id, spec]) => (id + spec.label).includes(search.trim().toLowerCase()))
+                .map(([id, spec]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    disabled={id in components}
+                    className="rounded-xl border border-ink/10 p-3 text-left hover:border-emerald-400/50 disabled:opacity-50"
+                    onClick={() => {
+                      setComponent(id, spec.initial);
+                      setPanel(null);
+                    }}
+                  >
+                    <strong className="font-medium">{spec.label}</strong>
+                    {id in components && <span className="chip ml-2">已添加</span>}
+                    <code className="mt-1 block break-all text-xs text-zinc-400">{id}</code>
+                  </button>
+                ))}
+            </div>
+          </div>
+        </Panel>
+      )}
+    </div>
+  );
+}

@@ -1,7 +1,9 @@
 import { isItemFilePath, isRecipeFilePath } from "@mc-studio/bedrock";
 import {
+  Blocks,
   Box,
   FolderClosed,
+  Gift,
   Grid3X3,
   Images,
   Palette,
@@ -10,6 +12,7 @@ import {
 } from "lucide-react";
 import { ReferencesWorkspace } from "./components/ReferencesWorkspace.js";
 import type { ComponentType } from "react";
+import { BlockLootWorkspace } from "./components/BlockLootWorkspace.js";
 import { FilesWorkspace } from "./components/FilesWorkspace.js";
 import { ItemsWorkspace } from "./components/ItemsWorkspace.js";
 import { RecipesWorkspace } from "./components/RecipesWorkspace.js";
@@ -49,6 +52,22 @@ export const modules = [
     icon: Box,
     matches: isItemFilePath,
     View: ItemsWorkspace,
+  },
+  {
+    id: "blocks",
+    group: "content",
+    label: "方块",
+    icon: Blocks,
+    matches: (path: string) => /^BP\/blocks\/.+\.json$/i.test(path),
+    View: BlockLootWorkspace,
+  },
+  {
+    id: "loot_tables",
+    group: "content",
+    label: "战利品表",
+    icon: Gift,
+    matches: (path: string) => /^BP\/loot_tables\/.+\.json$/i.test(path),
+    View: BlockLootWorkspace,
   },
   {
     id: "recipes",
