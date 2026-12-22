@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { PLACEHOLDER_PNG_BASE64, type RegisteredItemSummary } from "@mc-studio/bedrock";
 import { TemplateArt } from "./ItemArt.js";
+import { hoverColors } from "@mc-studio/bedrock";
 const rarity: Record<string, [string, string]> = {
   common: ["普通", "#ffffff"],
   uncommon: ["罕见", "#ffff55"],
@@ -14,25 +15,38 @@ export function ItemPreview({ item }: { item: RegisteredItemSummary }) {
   const c = item.components;
   const field = (key: string, prop: string) =>
     (c["minecraft:" + key] as Record<string, unknown> | undefined)?.[prop];
-  const [label, color] = rarity[String(c["minecraft:rarity"])] ?? rarity.common!;
+  const scalar = (key: string) => field(key, "value") ?? c["minecraft:" + key];
+  const [label, rarityColor] = rarity[String(scalar("rarity"))] ?? rarity.common!;
+  const color = hoverColors[String(scalar("hover_text_color"))] ?? rarityColor;
   const custom = item.iconBase64 && item.iconBase64 !== PLACEHOLDER_PNG_BASE64;
   const hand = mode === "手持";
-  const name = field("display_name", "value");
+  const name = scalar("display_name");
   const localized = english ? item.displayNameEn : item.displayNameZh;
   const title =
-    name && name !== "item." + item.identifier + ".name"
+    name &&
+    name !== "item." + item.identifier + ".name" &&
+    !(
+      item.identifier.startsWith("minecraft:") &&
+      localized &&
+      /^(item|tile)\..+\.name$/.test(String(name))
+    )
       ? String(name)
       : localized || item.identifier;
   const stats = [
-    ["攻击伤害", c["minecraft:damage"], ""],
+    ["攻击伤害", scalar("damage"), ""],
+    ["挥动时长", field("swing_duration", "value"), " 秒"],
+    ["动能伤害倍率", field("kinetic_weapon", "damage_multiplier"), " 倍"],
+    ["收纳格数", field("storage_item", "max_slots"), " 格"],
+    ["重量上限", field("storage_weight_limit", "max_weight_limit"), ""],
+    ["堆肥成功率", field("compostable", "composting_chance"), "%"],
     ["最大耐久", field("durability", "max_durability"), ""],
     ["护甲", field("wearable", "protection"), ""],
     ["恢复饥饿值", field("food", "nutrition"), ""],
     ["冷却", field("cooldown", "duration"), " 秒"],
     ["使用耗时", field("use_modifiers", "use_duration"), " 秒"],
-    ["堆叠上限", c["minecraft:max_stack_size"], ""],
+    ["堆叠上限", scalar("max_stack_size"), ""],
   ];
-  const glint = c["minecraft:glint"] === true;
+  const glint = scalar("glint") === true;
   const icon = (
     <span className={"relative block " + (hand ? "size-24 rotate-[-16deg]" : "size-10")}>
       {custom ? (

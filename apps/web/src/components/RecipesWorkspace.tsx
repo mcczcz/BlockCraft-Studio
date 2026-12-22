@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { useProjectStore } from "../store/projectStore.js";
 import type { WorkspaceProps } from "../workspace.js";
 import { RecipeEditor, types } from "./RecipeEditor.js";
+import { VanillaButton } from "./VanillaPicker.js";
 
 export function RecipesWorkspace({ paths, section, navigate }: WorkspaceProps) {
   const { snapshot, selectedPath, selectFile, removeRecipe } = useProjectStore();
@@ -60,11 +61,17 @@ export function RecipesWorkspace({ paths, section, navigate }: WorkspaceProps) {
             </button>
           </div>
         )}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <h1 className="text-xl font-semibold sm:text-2xl">合成配方</h1>
           <span className="text-xs text-zinc-400">{paths.length} 个</span>
+          <div className="ml-auto">
+            <VanillaButton
+              kind="recipes"
+              onOpen={(path, mode) => (mode === "code" ? code(path) : navigate("recipes", "edit"))}
+            />
+          </div>
           <button
-            className="action primary ml-auto"
+            className="action primary"
             type="button"
             onClick={() => navigate("recipes", "create")}
           >

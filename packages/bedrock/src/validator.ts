@@ -1,6 +1,7 @@
 import AjvModule from "ajv";
 import { buildReferences } from "./references.js";
-import { IDENTIFIER_REGEX } from "./constants.js";
+import { checkItemComponents } from "./components/itemValidation.js";
+import { TARGET_FORMAT_VERSION, IDENTIFIER_REGEX } from "./constants.js";
 import type { ValidationIssue, ValidationResult } from "./types.js";
 import type { VirtualFileSystem } from "./vfs.js";
 
@@ -89,7 +90,19 @@ const itemSchema = {
           type: "object",
           required: ["identifier"],
           properties: {
-            identifier: { type: "string", pattern: IDENTIFIER_REGEX.source },
+            identifier: {
+              type: "string",
+              anyOf: [
+                { pattern: IDENTIFIER_REGEX.source },
+                {
+                  enum: [
+                    "minecraft:appleEnchanted",
+                    "minecraft:muttonRaw",
+                    "minecraft:muttonCooked",
+                  ],
+                },
+              ],
+            },
           },
         },
         components: {
@@ -257,6 +270,8 @@ export function analyzeProject(vfs: VirtualFileSystem, namespace?: string) {
       seenIdentifiers.set(identifier, path);
     }
 
+    if ((data as { format_version: string }).format_version === TARGET_FORMAT_VERSION)
+      checkItemComponents(path, itemBody.components, issues);
     const iconKey = extractIconKey(itemBody.components["minecraft:icon"]);
     if (iconKey) {
       const atlasEntry = textureData[iconKey];

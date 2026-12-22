@@ -5,6 +5,7 @@ import { useProjectStore } from "../store/projectStore.js";
 import type { WorkspaceProps } from "../workspace.js";
 import { PixelEditor } from "./PixelEditor.js";
 import { TexturePanel } from "./TexturePanel.js";
+import { VanillaButton } from "./VanillaPicker.js";
 
 export function TexturesWorkspace({ paths, section, navigate }: WorkspaceProps) {
   const { snapshot, selectedPath, selectFile, references } = useProjectStore();
@@ -34,7 +35,8 @@ export function TexturesWorkspace({ paths, section, navigate }: WorkspaceProps) 
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="text-xl font-semibold sm:text-2xl">贴图编辑器</h1>
           <span className="text-xs text-zinc-400">{paths.length} 张</span>
-          <div className="ml-auto flex gap-2">
+          <div className="ml-auto flex flex-wrap gap-2">
+            <VanillaButton kind="textures" onOpen={() => navigate("textures", "edit")} />
             <button
               type="button"
               className="action border border-ink/12"

@@ -1,3 +1,4 @@
+import { TARGET_FORMAT_VERSION } from "../constants.js";
 import type { VirtualFileSystem } from "../vfs.js";
 
 export type ItemMenuCategory = "equipment" | "items" | "nature" | "construction" | "none";
@@ -68,6 +69,20 @@ function upsertLangLine(existing: string, key: string, value: string): string {
   return `${lines.join("\n")}\n`;
 }
 
+function itemLanguageKey(identifier: string, body: NonNullable<RawItemFile["minecraft:item"]>) {
+  const display = body.components?.["minecraft:display_name"];
+  if (
+    identifier.startsWith("minecraft:") &&
+    display &&
+    typeof display === "object" &&
+    "value" in display &&
+    typeof display.value === "string" &&
+    /^(?:item|tile)\..+\.name$/.test(display.value)
+  )
+    return display.value;
+  return `item.${identifier}.name`;
+}
+
 export function parseItemDocument(
   vfs: VirtualFileSystem,
   path: string,
@@ -93,7 +108,7 @@ export function parseItemDocument(
     return { ok: false, error: "缺少 minecraft:item.description.identifier 字段" };
   }
 
-  const langKey = `item.${identifier}.name`;
+  const langKey = itemLanguageKey(identifier, itemBlock);
   const zhVal = readLangValue(vfs.readText("RP/texts/zh_CN.lang"), langKey) ?? "";
   const enVal = readLangValue(vfs.readText("RP/texts/en_US.lang"), langKey) ?? "";
 
@@ -101,7 +116,7 @@ export function parseItemDocument(
     ok: true,
     doc: {
       path,
-      formatVersion: parsed.format_version ?? "1.21.50",
+      formatVersion: parsed.format_version ?? TARGET_FORMAT_VERSION,
       identifier,
       menuCategory: itemBlock.description?.menu_category?.category ?? "items",
       components: { ...(itemBlock.components ?? {}) },
@@ -174,7 +189,7 @@ export function updateItemMeta(
     vfs.writeJson(path, raw);
   }
 
-  const langKey = `item.${identifier}.name`;
+  const langKey = itemLanguageKey(identifier, itemBlock);
   if (patch.displayNameZh !== undefined) {
     const zh = vfs.readText("RP/texts/zh_CN.lang") ?? "";
     vfs.writeText("RP/texts/zh_CN.lang", upsertLangLine(zh, langKey, patch.displayNameZh));

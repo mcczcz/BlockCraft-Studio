@@ -50,7 +50,7 @@ const illustrations = {
   ),
 };
 
-function getIllustration(components: RegisteredItemSummary["components"]): ItemTemplateId {
+export function getIllustration(components: RegisteredItemSummary["components"]): ItemTemplateId {
   if ("minecraft:wearable" in components) return "armor_piece";
   if ("minecraft:food" in components) return "food_consumable";
   if ("minecraft:damage" in components) return "weapon_sword";

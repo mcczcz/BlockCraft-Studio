@@ -250,9 +250,10 @@ export function buildReferences(
         v.forEach((entry, i) => material(entry, role, pointer + "/" + i));
         return;
       }
-      const id = str(v) || str(obj(v).item);
-      if (id)
-        resolve(node!, "item", id, role, pointer + (typeof v === "string" ? "" : "/item"), true);
+      if (typeof v === "string") resolve(node!, "item", v, role, pointer, true);
+      else if (obj(v).item) material(obj(v).item, role, pointer + "/item");
+      else if (node?.kind === "item" && str(obj(v).name))
+        resolve(node, "item", str(obj(v).name), role, pointer + "/name", true);
     }
     if (node.kind === "recipe") {
       for (const [type, raw] of Object.entries(root)) {
@@ -295,6 +296,9 @@ export function buildReferences(
         material(obj(r).items, "修复材料", base + "repairable/repair_items/" + i + "/items"),
       );
     material(obj(components["minecraft:shooter"]).ammunition, "弹药", base + "shooter/ammunition");
+    const storage = obj(components["minecraft:storage_item"]);
+    material(storage.allowed_items, "收纳允许物品", base + "storage_item/allowed_items");
+    material(storage.banned_items, "收纳禁用物品", base + "storage_item/banned_items");
     material(
       obj(components["minecraft:food"]).using_converts_to,
       "食用转化",

@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { useProjectStore } from "../store/projectStore.js";
 import { ItemArt } from "./ItemArt.js";
 import { ItemWorkshop } from "./ItemWorkshop.js";
+import { VanillaButton } from "./VanillaPicker.js";
 
 interface ItemsOverviewProps {
   onOpenItem: (path: string, mode: "gui" | "code") => void;
@@ -62,6 +63,7 @@ export function ItemsOverview({ onOpenItem, onCreateNew }: ItemsOverviewProps) {
         <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">物品库</h1>
         <span className="chip">{items.length} 件物品</span>
         <div className="order-last flex w-full flex-wrap gap-1 @3xl:order-none @3xl:ml-auto @3xl:w-auto">
+          <VanillaButton kind="items" onOpen={onOpenItem} />
           <button
             type="button"
             className="action ghost-outline"

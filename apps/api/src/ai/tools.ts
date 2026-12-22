@@ -85,6 +85,7 @@ export function createBedrockAiTools(vfs: VirtualFileSystem) {
           label: c.label,
           summary: c.summary,
           defaultValue: c.defaultValue,
+          fields: c.fields.map((field) => field.key),
         })),
       }),
     }),
@@ -98,7 +99,9 @@ export function createBedrockAiTools(vfs: VirtualFileSystem) {
           .describe("Component id, e.g. 'minecraft:damage' or 'minecraft:food'"),
         value: z
           .unknown()
-          .describe("Valid JSON value matching the Bedrock 1.21.50 component schema"),
+          .describe(
+            `Valid JSON value matching the Bedrock ${TARGET_BEDROCK_VERSION} component schema`,
+          ),
       }),
       execute: async ({ path, componentId, value }) => {
         setItemComponent(vfs, path, componentId, value);

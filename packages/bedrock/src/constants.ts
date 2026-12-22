@@ -1,9 +1,9 @@
 /**
  * Target Minecraft Bedrock Edition version locked across schemas, builders, and AI prompts.
  */
-export const TARGET_BEDROCK_VERSION = "1.21.50" as const;
-export const TARGET_FORMAT_VERSION = "1.21.50" as const;
-export const TARGET_MIN_ENGINE_VERSION: [number, number, number] = [1, 21, 50];
+export const TARGET_BEDROCK_VERSION = "26.70" as const;
+export const TARGET_FORMAT_VERSION = `1.${TARGET_BEDROCK_VERSION}` as const;
+export const TARGET_MIN_ENGINE_VERSION: [number, number, number] = [1, 26, 70];
 
 /** Standard Bedrock namespaced identifier, e.g. `myteam:ruby_sword`. */
 export const IDENTIFIER_REGEX = /^[a-z][a-z0-9_]*:[a-z][a-z0-9_]*$/;

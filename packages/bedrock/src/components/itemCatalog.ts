@@ -1,4 +1,142 @@
-export type ComponentCategory = "basic" | "combat" | "food" | "equipment" | "visual" | "behavior";
+export const hoverColors: Record<string, string> = {
+  black: "#000000",
+  dark_blue: "#0000aa",
+  dark_green: "#00aa00",
+  dark_aqua: "#00aaaa",
+  dark_red: "#aa0000",
+  dark_purple: "#aa00aa",
+  gold: "#ffaa00",
+  gray: "#aaaaaa",
+  dark_gray: "#555555",
+  blue: "#5555ff",
+  green: "#55ff55",
+  aqua: "#55ffff",
+  red: "#ff5555",
+  light_purple: "#ff55ff",
+  yellow: "#ffff55",
+  white: "#ffffff",
+  minecoin_gold: "#ddd605",
+  material_quartz: "#e3d4d1",
+  material_iron: "#cecaca",
+  material_netherite: "#443a3b",
+  material_redstone: "#971607",
+  material_copper: "#b4684d",
+  material_gold: "#deb12d",
+  material_emerald: "#47a036",
+  material_diamond: "#2cbaa8",
+  material_lapis: "#21497b",
+  material_amethyst: "#9a5cc6",
+  material_resin: "#eb7114",
+};
+export const particles = [
+  "none",
+  "bubble",
+  "bubblemanual",
+  "crit",
+  "blockforcefield",
+  "smoke",
+  "explode",
+  "evaporation",
+  "flame",
+  "candleflame",
+  "lava",
+  "largesmoke",
+  "reddust",
+  "risingborderdust",
+  "iconcrack",
+  "snowballpoof",
+  "largeexplode",
+  "hugeexplosion",
+  "breezewindexplosion",
+  "mobflame",
+  "heart",
+  "terrain",
+  "townaura",
+  "portal",
+  "watersplash",
+  "watersplashmanual",
+  "waterwake",
+  "dripwater",
+  "driplava",
+  "driphoney",
+  "stalactitedripwater",
+  "stalactitedriplava",
+  "fallingdust",
+  "mobspell",
+  "mobspellambient",
+  "mobspellinstantaneous",
+  "ink",
+  "slime",
+  "rainsplash",
+  "villagerangry",
+  "villagerhappy",
+  "enchantingtable",
+  "trackingemitter",
+  "note",
+  "witchspell",
+  "carrotboost",
+  "mobappearance",
+  "endrod",
+  "dragonbreath",
+  "spit",
+  "totem",
+  "food",
+  "fireworksstarter",
+  "fireworks",
+  "fireworksoverlay",
+  "balloongas",
+  "coloredflame",
+  "sparkler",
+  "conduit",
+  "bubblecolumnup",
+  "bubblecolumndown",
+  "sneeze",
+  "shulkerbullet",
+  "bleach",
+  "dragondestroyblock",
+  "myceliumdust",
+  "fallingborderdust",
+  "campfiresmoke",
+  "campfiresmoketall",
+  "dragonbreathfire",
+  "dragonbreathtrail",
+  "soul",
+  "obsidiantear",
+  "portalreverse",
+  "snowflake",
+  "wax",
+  "electricspark",
+  "shriek",
+  "sculksoul",
+  "sonicexplosion",
+  "dustplume",
+  "whitesmoke",
+  "vaultconnection",
+  "windexplosion",
+  "wolfarmorcrack",
+  "creakingcrumble",
+  "paleoakleaves",
+  "eyeblossomopen",
+  "eyeblossomclose",
+  "blueflame",
+  "greenflame",
+  "pausemobgrowth",
+  "resetmobgrowth",
+  "sulfurcube",
+  "orangepoplarleaves",
+  "redpoplarleaves",
+  "yellowpoplarleaves",
+  "iceballbreak",
+];
+
+export type ComponentCategory =
+  | "basic"
+  | "combat"
+  | "food"
+  | "equipment"
+  | "visual"
+  | "behavior"
+  | "storage";
 
 export const COMPONENT_CATEGORY_LABELS: Record<ComponentCategory, string> = {
   basic: "基础属性",
@@ -7,6 +145,7 @@ export const COMPONENT_CATEGORY_LABELS: Record<ComponentCategory, string> = {
   equipment: "穿戴与工具",
   visual: "外观特效",
   behavior: "交互行为",
+  storage: "收纳与重量",
 };
 
 export interface ComponentFieldOption {
@@ -27,6 +166,12 @@ export interface ComponentFieldSpec {
     | "string"
     | "enum"
     | "rules"
+    | "color"
+    | "textColor"
+    | "range"
+    | "conditions"
+    | "item"
+    | "icons"
     | "block"
     | "entity"
     | "interaction";
@@ -36,6 +181,7 @@ export interface ComponentFieldSpec {
   unit?: string;
   placeholder?: string;
   options?: ComponentFieldOption[];
+  fallback?: boolean | string;
 }
 
 export interface BedrockComponentSpec {
@@ -65,7 +211,201 @@ function field(
   };
 }
 const swing = field("do_swing_animation", "挥手动画", "boolean", "投掷时播放挥手动作。");
+const reachFields: ComponentFieldSpec[] = [
+  field("reach", "攻击距离（格）", "range", "沿视线检测目标的最小和最大距离。"),
+  field("creative_reach", "创造模式距离（格）", "range", "留空时沿用普通攻击距离。"),
+  field("hitbox_margin", "命中宽容度", "number", "扩大射线与目标碰撞箱的检测范围。"),
+];
+const reachDefaults = {
+  reach: { min: 2, max: 4.5 },
+  creative_reach: { min: 2, max: 7.5 },
+  hitbox_margin: 0.25,
+};
+
 export const ITEM_COMPONENT_CATALOG: readonly BedrockComponentSpec[] = [
+  {
+    id: "minecraft:kinetic_weapon",
+    label: "动能武器",
+    category: "combat",
+    valueMode: "object",
+    summary: "长按使用时根据相对速度造成伤害。搭配使用时长，可分别设置伤害、击退和击落骑手的条件。",
+    defaultValue: {
+      ...reachDefaults,
+      delay: 15,
+      damage_multiplier: 0.7,
+      damage_modifier: 0,
+      damage_conditions: { max_duration: 300, min_relative_speed: 4.6 },
+      knockback_conditions: { max_duration: 200, min_speed: 5.1 },
+      dismount_conditions: { max_duration: 100, min_speed: 14 },
+    },
+    fields: [
+      ...reachFields,
+      field("delay", "生效延迟（刻）", "integer", "开始使用后等待的游戏刻数。", 32767),
+      field("damage_multiplier", "伤害倍率", "number", "乘以沿视线方向的相对速度。"),
+      {
+        ...field("damage_modifier", "伤害修正", "number", "乘算后增加或减少的伤害。"),
+        min: undefined,
+      },
+      field("damage_conditions", "伤害条件", "conditions", "设置伤害的持续时间与速度门槛。"),
+      field("knockback_conditions", "击退条件", "conditions", "设置击退的持续时间与速度门槛。"),
+      field("dismount_conditions", "击落骑手条件", "conditions", "设置让目标离开坐骑的条件。"),
+    ],
+  },
+  {
+    id: "minecraft:piercing_weapon",
+    label: "穿刺武器",
+    category: "combat",
+    valueMode: "object",
+    summary: "普通攻击命中视线范围内的多个目标，可分别设置生存与创造模式的距离。",
+    defaultValue: reachDefaults,
+    fields: reachFields,
+  },
+  {
+    id: "minecraft:swing_duration",
+    label: "挥动时长",
+    category: "combat",
+    valueMode: "object",
+    summary: "控制挖掘和攻击的挥动动画时长，可与攻击冷却设为相同数值。",
+    defaultValue: { value: 0.3 },
+    fields: [field("value", "挥动时长（秒）", "number", "一次挥动动画持续的时间。")],
+  },
+  {
+    id: "minecraft:swing_sounds",
+    label: "攻击音效",
+    category: "combat",
+    valueMode: "object",
+    summary: "为命中、挥空和暴击分别指定音效事件，留空沿用游戏默认音效。",
+    defaultValue: {
+      attack_hit: "item.wooden_spear.attack_hit",
+      attack_miss: "item.wooden_spear.attack_miss",
+    },
+    fields: [
+      field("attack_hit", "命中音效", "string", "攻击造成伤害时播放。"),
+      field("attack_miss", "挥空音效", "string", "未造成伤害时播放。"),
+      field("attack_critical_hit", "暴击音效", "string", "造成暴击时播放。"),
+    ],
+  },
+  {
+    id: "minecraft:damage_absorption",
+    label: "护甲吸收伤害",
+    category: "equipment",
+    valueMode: "object",
+    summary: "装备到护甲槽后，消耗耐久替穿戴者吸收指定来源的伤害。需要耐久度组件。",
+    defaultValue: { absorbable_causes: ["entity_attack", "projectile"] },
+    fields: [field("absorbable_causes", "伤害来源", "rules", "至少选择一种可吸收的伤害来源。")],
+  },
+  {
+    id: "minecraft:durability_sensor",
+    label: "耐久度感应",
+    category: "equipment",
+    valueMode: "object",
+    summary: "耐久降低到指定值时触发粒子或音效。需要耐久度组件。",
+    defaultValue: { durability_thresholds: [{ durability: 10, particle_type: "smoke" }] },
+    fields: [
+      field("durability_thresholds", "耐久阈值", "rules", "分别设置剩余耐久、粒子和音效事件。"),
+    ],
+  },
+  {
+    id: "minecraft:dyeable",
+    label: "可染色",
+    category: "visual",
+    valueMode: "object",
+    summary: "允许玩家使用染料为物品上色，设定未染色时的基础颜色。",
+    defaultValue: { default_color: [255, 255, 255] },
+    fields: [field("default_color", "默认颜色", "color", "支持 RGB 数组与十六进制颜色。")],
+  },
+  {
+    id: "minecraft:hover_text_color",
+    label: "悬停名称颜色",
+    category: "visual",
+    valueMode: "primitive",
+    summary: "设置鼠标悬停时的物品名称颜色，使用游戏颜色名称。",
+    defaultValue: "gold",
+    fields: [field("$value", "文字颜色", "textColor", "选择颜色或输入游戏颜色名称。")],
+  },
+  {
+    id: "minecraft:fire_resistant",
+    label: "掉落物防火",
+    category: "behavior",
+    valueMode: "object",
+    summary: "保护掉落在火焰或熔岩中的物品。",
+    defaultValue: { value: true },
+    fields: [field("value", "免疫燃烧", "boolean", "防止掉落物被烧毁。")],
+  },
+  {
+    id: "minecraft:compostable",
+    label: "可堆肥",
+    category: "food",
+    valueMode: "object",
+    summary: "允许投入堆肥桶并按概率增加一层堆肥。",
+    defaultValue: { composting_chance: 65 },
+    fields: [
+      {
+        ...field("composting_chance", "成功率（%）", "integer", "每次投入增加一层的概率。", 100),
+        min: 1,
+      },
+    ],
+  },
+  {
+    id: "minecraft:stacked_by_data",
+    label: "按附加值堆叠",
+    category: "basic",
+    valueMode: "primitive",
+    summary: "控制附加数据值不同的同种物品能否堆叠。",
+    defaultValue: true,
+    fields: [field("$value", "按附加值区分", "boolean", "启用后区分不同的附加数据值。")],
+  },
+  {
+    id: "minecraft:storage_item",
+    label: "收纳容器",
+    category: "storage",
+    valueMode: "object",
+    summary: "在物品内部保存其他物品。搭配收纳袋交互组件，建议最大堆叠数设为 1。",
+    defaultValue: { max_slots: 64, allow_nested_storage_items: true },
+    fields: [
+      { ...field("max_slots", "容器格数", "integer", "最多可存放的物品组数。", 64), min: 1 },
+      {
+        ...field("allow_nested_storage_items", "允许嵌套容器", "boolean", "允许放入其他收纳物品。"),
+        fallback: true,
+      },
+      field("allowed_items", "允许放入", "rules", "留空时允许所有未禁用的物品。"),
+      field("banned_items", "禁止放入", "rules", "可按物品 ID 或标签限制内容。"),
+    ],
+  },
+  {
+    id: "minecraft:bundle_interaction",
+    label: "收纳袋交互",
+    category: "storage",
+    valueMode: "object",
+    summary: "启用收纳袋的取放操作和内容提示。需要收纳容器组件。",
+    defaultValue: { num_viewable_slots: 12 },
+    fields: [
+      {
+        ...field("num_viewable_slots", "可见格数", "integer", "提示框里最多显示的格数。", 64),
+        min: 1,
+      },
+    ],
+  },
+  {
+    id: "minecraft:storage_weight_limit",
+    label: "收纳重量上限",
+    category: "storage",
+    valueMode: "object",
+    summary: "限制收纳容器中所有物品的总重量。",
+    defaultValue: { max_weight_limit: 64 },
+    fields: [
+      field("max_weight_limit", "总重量上限", "integer", "容器可承载的总重量，最大为 64。", 64),
+    ],
+  },
+  {
+    id: "minecraft:storage_weight_modifier",
+    label: "物品收纳重量",
+    category: "storage",
+    valueMode: "object",
+    summary: "设定本物品放入其他容器时占用的重量。",
+    defaultValue: { weight_in_storage_item: 4 },
+    fields: [field("weight_in_storage_item", "单件重量", "integer", "设为 0 时禁止放入其他容器。")],
+  },
   {
     id: "minecraft:digger",
     label: "挖掘工具",
@@ -99,7 +439,15 @@ export const ITEM_COMPONENT_CATALOG: readonly BedrockComponentSpec[] = [
     defaultValue: { projectile_entity: "minecraft:arrow", minimum_critical_power: 1 },
     fields: [
       field("projectile_entity", "弹射物实体", "entity", "需使用具有弹射物行为的实体。"),
-      field("minimum_critical_power", "暴击所需力度", "number", "达到该力度时允许暴击。"),
+      {
+        ...field(
+          "minimum_critical_power",
+          "暴击所需力度",
+          "number",
+          "达到该力度时允许暴击，负值禁用暴击。",
+        ),
+        min: undefined,
+      },
     ],
   },
   {
@@ -136,7 +484,7 @@ export const ITEM_COMPONENT_CATALOG: readonly BedrockComponentSpec[] = [
     summary: "设置投掷力度和蓄力时间，需要同时添加弹射物组件。",
     defaultValue: {
       do_swing_animation: true,
-      launch_power: 1,
+      launch_power_scale: 1,
       max_draw_duration: 0,
       max_launch_power: 1,
       min_draw_duration: 0,
@@ -144,7 +492,7 @@ export const ITEM_COMPONENT_CATALOG: readonly BedrockComponentSpec[] = [
     },
     fields: [
       swing,
-      field("launch_power", "初始力度", "number", "投掷的基础力度。"),
+      field("launch_power_scale", "力度增长倍率", "number", "控制蓄力时投掷力度增长的速度。"),
       field("max_launch_power", "最大力度", "number", "蓄力后的力度上限。"),
       field("min_draw_duration", "最短蓄力（秒）", "number", "允许投掷前的等待时间。"),
       field("max_draw_duration", "最长蓄力（秒）", "number", "蓄满所需时间。"),
@@ -173,6 +521,13 @@ export const ITEM_COMPONENT_CATALOG: readonly BedrockComponentSpec[] = [
     defaultValue: { block: "minecraft:stone" },
     fields: [
       field("block", "放置方块", "block", "选择原版或项目方块。"),
+      field("aligned_placement", "连续对齐放置", "boolean", "按住交互键时沿同一方向放置。"),
+      field(
+        "replace_block_item",
+        "替换方块物品",
+        "boolean",
+        "用此物品代替同标识符方块的默认物品。",
+      ),
       field("use_on", "使用目标", "rules", "留空不限制。"),
     ],
   },
@@ -270,10 +625,16 @@ export const ITEM_COMPONENT_CATALOG: readonly BedrockComponentSpec[] = [
         description: "物品在完全损坏前可承受的损耗次数。",
         type: "integer",
         min: 1,
-        max: 100000,
-        step: 10,
+        step: 1,
         unit: "点",
       },
+      field(
+        "damage_chance",
+        "耐久损耗概率（%）",
+        "range",
+        "可设 0 到 100，未设置时默认为 100。",
+        100,
+      ),
     ],
   },
   {
@@ -348,7 +709,6 @@ export const ITEM_COMPONENT_CATALOG: readonly BedrockComponentSpec[] = [
         description: "食用后恢复的饥饿点数（2 点 = 1 个鸡腿图标）。",
         type: "integer",
         min: 0,
-        max: 20,
         step: 1,
         unit: "点",
       },
@@ -358,7 +718,6 @@ export const ITEM_COMPONENT_CATALOG: readonly BedrockComponentSpec[] = [
         description: "决定食用后的抗饿持久度倍率。",
         type: "number",
         min: 0,
-        max: 5,
         step: 0.1,
       },
       {
@@ -367,6 +726,7 @@ export const ITEM_COMPONENT_CATALOG: readonly BedrockComponentSpec[] = [
         description: "开启后即使饥饿条已满也能吃。",
         type: "boolean",
       },
+      field("using_converts_to", "食用后转化为", "item", "例如蘑菇煲吃完后返还碗。留空则不转化。"),
     ],
   },
   {
@@ -386,7 +746,6 @@ export const ITEM_COMPONENT_CATALOG: readonly BedrockComponentSpec[] = [
         description: "玩家按住使用键持续多少秒后触发完成。",
         type: "number",
         min: 0,
-        max: 60,
         step: 0.1,
         unit: "秒",
       },
@@ -398,6 +757,24 @@ export const ITEM_COMPONENT_CATALOG: readonly BedrockComponentSpec[] = [
         min: 0,
         max: 1,
         step: 0.05,
+      },
+      {
+        ...field("emit_vibrations", "发出振动", "boolean", "开始与结束使用时发出振动。"),
+        fallback: true,
+      },
+      field("start_sound", "开始音效", "string", "开始使用时播放的音效事件。"),
+      {
+        ...field(
+          "start_using",
+          "开始使用时机",
+          "enum",
+          "仅在其他组件尚未开始使用时启动，或始终重新启动。",
+        ),
+        fallback: "if_first",
+        options: [
+          { value: "if_first", label: "仅首次启动（if_first）" },
+          { value: "always", label: "总是重新启动（always）" },
+        ],
       },
     ],
   },
@@ -416,6 +793,8 @@ export const ITEM_COMPONENT_CATALOG: readonly BedrockComponentSpec[] = [
         type: "enum",
         options: [
           { value: "eat", label: "进食（eat）" },
+          { value: "none", label: "无动画（none）" },
+          { value: "camera", label: "相机（camera）" },
           { value: "drink", label: "饮用（drink）" },
           { value: "bow", label: "拉弓（bow）" },
           { value: "crossbow", label: "弩蓄力（crossbow）" },
@@ -450,10 +829,17 @@ export const ITEM_COMPONENT_CATALOG: readonly BedrockComponentSpec[] = [
         label: "冷却时长",
         description: "使用一次后需要等待多少秒才能再次触发。",
         type: "number",
-        min: 0.1,
-        max: 3600,
-        step: 0.5,
+        min: 0,
+        step: 0.05,
         unit: "秒",
+      },
+      {
+        ...field("type", "触发动作", "enum", "使用或攻击后进入冷却。"),
+        fallback: "use",
+        options: [
+          { value: "use", label: "使用物品" },
+          { value: "attack", label: "攻击" },
+        ],
       },
     ],
   },
@@ -479,6 +865,8 @@ export const ITEM_COMPONENT_CATALOG: readonly BedrockComponentSpec[] = [
           { value: "slot.armor.legs", label: "腿部（护腿）" },
           { value: "slot.armor.feet", label: "脚部（靴子）" },
           { value: "slot.weapon.offhand", label: "副手槽位" },
+          { value: "slot.weapon.mainhand", label: "主手槽位" },
+          { value: "slot.armor.body", label: "动物躯干护甲" },
         ],
       },
       {
@@ -487,10 +875,15 @@ export const ITEM_COMPONENT_CATALOG: readonly BedrockComponentSpec[] = [
         description: "装备后提供的护甲点数（2 点 = 1 个完整护甲图标）。",
         type: "integer",
         min: 0,
-        max: 30,
         step: 1,
         unit: "点",
       },
+      field(
+        "hides_player_location",
+        "隐藏玩家位置",
+        "boolean",
+        "穿戴时在定位地图与定位栏中隐藏位置。",
+      ),
     ],
   },
   {
@@ -520,6 +913,21 @@ export const ITEM_COMPONENT_CATALOG: readonly BedrockComponentSpec[] = [
           { value: "armor_legs", label: "护腿类" },
           { value: "armor_feet", label: "靴子类" },
           { value: "all", label: "通用（所有附魔）" },
+          { value: "none", label: "无" },
+          { value: "g_armor", label: "全部护甲" },
+          { value: "spear", label: "三叉戟" },
+          { value: "crossbow", label: "弩" },
+          { value: "melee_spear", label: "长矛" },
+          { value: "g_tool", label: "通用工具" },
+          { value: "hoe", label: "锄" },
+          { value: "shears", label: "剪刀" },
+          { value: "flintsteel", label: "打火石" },
+          { value: "shield", label: "盾牌" },
+          { value: "g_digging", label: "挖掘工具" },
+          { value: "fishing_rod", label: "钓鱼竿" },
+          { value: "carrot_stick", label: "胡萝卜钓竿" },
+          { value: "elytra", label: "鞘翅" },
+          { value: "cosmetic_head", label: "装饰头饰" },
         ],
       },
       {
@@ -527,8 +935,7 @@ export const ITEM_COMPONENT_CATALOG: readonly BedrockComponentSpec[] = [
         label: "附魔亲和度",
         description: "数值越高在附魔台越容易抽到高等级与多条附魔。",
         type: "integer",
-        min: 1,
-        max: 100,
+        min: 0,
         step: 1,
       },
     ],
@@ -549,8 +956,7 @@ export const ITEM_COMPONENT_CATALOG: readonly BedrockComponentSpec[] = [
         description: "单个物品在熔炉内持续燃烧的秒数（每 10 秒烧制 1 个产物）。",
         type: "number",
         min: 0.05,
-        max: 10000,
-        step: 5,
+        step: 0.05,
         unit: "秒",
       },
     ],
@@ -615,7 +1021,7 @@ export const ITEM_COMPONENT_CATALOG: readonly BedrockComponentSpec[] = [
         key: "$value",
         label: "图标键名（texture_data key）",
         description: "与资源包 item_texture.json 中的键名保持完全一致。",
-        type: "string",
+        type: "icons",
         placeholder: "例如：myteam_ruby_sword",
       },
     ],

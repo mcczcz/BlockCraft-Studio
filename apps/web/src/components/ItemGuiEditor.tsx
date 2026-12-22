@@ -6,6 +6,7 @@ import {
   type ComponentCategory,
   type ComponentFieldSpec,
   ITEM_COMPONENT_CATALOG,
+  TARGET_FORMAT_VERSION,
   type ItemMenuCategory,
   getItemComponentSpec,
   type parseItemDocument,
@@ -43,13 +44,19 @@ const CATEGORY_FILTER_LIST: Array<{ id: "all" | ComponentCategory; label: string
 ];
 
 function readFieldValue(spec: BedrockComponentSpec, rawValue: unknown, field: ComponentFieldSpec) {
-  if (spec.valueMode === "primitive" || field.key === "$value") {
+  if (field.type === "icons") return rawValue;
+  if (rawValue && typeof rawValue === "object") {
+    const data = rawValue as Record<string, unknown>;
+    if (field.key === "launch_power_scale") return data.launch_power_scale ?? data.launch_power;
+    return data[spec.valueMode === "primitive" ? "value" : field.key] ?? field.fallback;
+  }
+  if (
+    spec.valueMode === "primitive" ||
+    spec.id === "minecraft:fuel" ||
+    spec.id === "minecraft:display_name"
+  )
     return rawValue;
-  }
-  if (rawValue && typeof rawValue === "object" && !Array.isArray(rawValue)) {
-    return (rawValue as Record<string, unknown>)[field.key];
-  }
-  return undefined;
+  return field.fallback;
 }
 
 function writeFieldValue(
@@ -58,17 +65,26 @@ function writeFieldValue(
   field: ComponentFieldSpec,
   nextFieldValue: unknown,
 ): unknown {
-  if (spec.valueMode === "primitive" || field.key === "$value") {
-    return nextFieldValue;
-  }
-  const base =
-    rawValue && typeof rawValue === "object" && !Array.isArray(rawValue)
-      ? { ...(rawValue as Record<string, unknown>) }
-      : { ...(spec.defaultValue as Record<string, unknown>) };
+  if (field.type === "icons") return nextFieldValue;
+  const isObject = rawValue && typeof rawValue === "object" && !Array.isArray(rawValue);
+  if (spec.valueMode === "primitive")
+    return isObject ? { ...(rawValue as object), value: nextFieldValue } : nextFieldValue;
+  if (spec.id === "minecraft:fuel" && typeof rawValue === "number") return nextFieldValue;
+  const base = { ...((isObject ? rawValue : spec.defaultValue) as Record<string, unknown>) };
+  if (field.key === "launch_power_scale") delete base.launch_power;
   if (
-    Array.isArray(nextFieldValue) &&
-    nextFieldValue.length === 0 &&
-    ["use_on", "dispense_on"].includes(field.key)
+    nextFieldValue === undefined ||
+    (nextFieldValue === "" &&
+      [
+        "using_converts_to",
+        "start_sound",
+        "attack_hit",
+        "attack_miss",
+        "attack_critical_hit",
+      ].includes(field.key)) ||
+    (Array.isArray(nextFieldValue) &&
+      !nextFieldValue.length &&
+      ["use_on", "dispense_on", "allowed_items", "banned_items"].includes(field.key))
   )
     delete base[field.key];
   else base[field.key] = nextFieldValue;
@@ -82,8 +98,14 @@ export function ItemGuiEditor({
   onReferences,
 }: ItemGuiEditorProps) {
   const links = useProjectStore((s) => s.references.byPath.get(filePath)?.[0]?.incoming) ?? [];
-  const { setItemComponentValue, deleteItemComponent, patchItemMeta, snapshot, namespace } =
-    useProjectStore();
+  const {
+    setItemComponentValue,
+    deleteItemComponent,
+    patchItemMeta,
+    snapshot,
+    namespace,
+    validation,
+  } = useProjectStore();
   const [pickerOpen, setPickerOpen] = useState(false);
   const [recipeOpen, setRecipeOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -112,6 +134,9 @@ export function ItemGuiEditor({
   const uses = new Set(links.filter((l) => l.role !== "配方产物").map((l) => l.from)).size;
   const attachedIds = Object.keys(doc.components);
   const attachedSet = new Set(attachedIds);
+  const componentIssues = validation.issues.filter(
+    (issue) => issue.path === filePath && issue.pointer?.startsWith("/minecraft:item/components/"),
+  );
 
   const filteredCatalog = ITEM_COMPONENT_CATALOG.filter((spec) => {
     if (categoryFilter !== "all" && spec.category !== categoryFilter) {
@@ -122,7 +147,8 @@ export function ItemGuiEditor({
     return (
       spec.label.toLowerCase().includes(q) ||
       spec.id.toLowerCase().includes(q) ||
-      spec.summary.toLowerCase().includes(q)
+      spec.summary.toLowerCase().includes(q) ||
+      spec.fields.some((f) => f.label.includes(q) || f.key.includes(q))
     );
   });
 
@@ -144,6 +170,14 @@ export function ItemGuiEditor({
           {item && <ItemPreview item={item} />}
           <section className="surface">
             <h2 className="mb-4 text-base font-semibold">基本信息</h2>
+            <p className="mb-3 text-xs text-zinc-400">
+              物品格式 {doc.formatVersion}
+              {doc.formatVersion !== TARGET_FORMAT_VERSION && (
+                <span className="block mt-1 text-amber-300">
+                  组件目录使用 {TARGET_FORMAT_VERSION}，部分字段可能与当前格式不兼容。
+                </span>
+              )}
+            </p>
             <TextureButton itemPath={filePath} />
             <button
               type="button"
@@ -238,6 +272,25 @@ export function ItemGuiEditor({
           {attachedIds.map((componentId) => {
             const spec = getItemComponentSpec(componentId);
             const rawValue = doc.components[componentId];
+            const pointer =
+              "/minecraft:item/components/" + componentId.replace(/~/g, "~0").replace(/\//g, "~1");
+            const feedback = componentIssues
+              .filter(
+                (issue) => issue.pointer === pointer || issue.pointer?.startsWith(pointer + "/"),
+              )
+              .map((issue, index) => (
+                <p
+                  key={index}
+                  className={
+                    "mb-2 rounded-lg border px-3 py-2 text-xs leading-relaxed [overflow-wrap:anywhere] " +
+                    (issue.severity === "error"
+                      ? "border-red-400/25 bg-red-400/5 text-red-300"
+                      : "border-amber-400/25 bg-amber-400/5 text-amber-300")
+                  }
+                >
+                  <strong>{issue.severity === "error" ? "错误" : "提示"}</strong> · {issue.message}
+                </p>
+              ));
             const remove = (
               <button
                 type="button"
@@ -252,8 +305,9 @@ export function ItemGuiEditor({
               return (
                 <div
                   key={componentId}
-                  className="flex items-start gap-2 border-t border-ink/8 py-2"
+                  className="flex flex-wrap items-start gap-2 border-t border-ink/8 py-2"
                 >
+                  {!!feedback.length && <div className="w-full">{feedback}</div>}
                   <details className="min-w-0 flex-1 py-2">
                     <summary className="cursor-pointer break-all text-zinc-300">
                       {componentId === "minecraft:icon"
@@ -297,11 +351,12 @@ export function ItemGuiEditor({
                   </details>
                   {remove}
                 </div>
+                {feedback}
                 <div className="space-y-3">
                   {spec.fields.map((field) => {
                     const val = readFieldValue(spec, rawValue, field);
                     const inputId = componentId + "-" + field.key;
-                    if (["rules", "block", "entity", "interaction"].includes(field.type))
+                    if (!["integer", "number", "string", "enum", "boolean"].includes(field.type))
                       return (
                         <div key={field.key} className="grid gap-2">
                           <span className="text-sm text-zinc-300">{field.label}</span>
@@ -371,10 +426,7 @@ export function ItemGuiEditor({
                                 className="control w-24 text-right sm:w-32"
                                 value={typeof val === "number" ? val : ""}
                                 onChange={(e) => {
-                                  const num =
-                                    field.type === "integer"
-                                      ? Number.parseInt(e.target.value, 10)
-                                      : Number.parseFloat(e.target.value);
+                                  const num = e.target.valueAsNumber;
                                   if (Number.isNaN(num)) return;
                                   setItemComponentValue(
                                     filePath,
@@ -419,6 +471,11 @@ export function ItemGuiEditor({
                                 )
                               }
                             >
+                              {!field.options?.some((opt) => opt.value === val) && (
+                                <option disabled value={typeof val === "string" ? val : ""}>
+                                  {typeof val === "string" && val ? val : "请选择"}
+                                </option>
+                              )}
                               {field.options?.map((opt) => (
                                 <option key={opt.value} value={opt.value}>
                                   {opt.label}
@@ -469,7 +526,11 @@ export function ItemGuiEditor({
         </Panel>
       )}
       {pickerOpen && (
-        <Panel layout="picker" title="添加组件" onClose={() => setPickerOpen(false)}>
+        <Panel
+          layout="picker"
+          title={`添加组件 · ${filteredCatalog.length} / ${ITEM_COMPONENT_CATALOG.length}`}
+          onClose={() => setPickerOpen(false)}
+        >
           <div className="flex shrink-0 flex-wrap gap-2 border-b border-ink/8 p-3 sm:p-4">
             <div className="relative min-w-0 flex-1 md:basis-full">
               <Search

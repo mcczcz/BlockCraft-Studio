@@ -5,7 +5,10 @@ import {
   emptyRecipe,
   listRegisteredItems,
   recipeDocument,
+  readRecipe,
   recipeItemId,
+  listRecipeStations,
+  defaultStation,
 } from "@mc-studio/bedrock";
 import {
   ArrowRight,
@@ -23,18 +26,14 @@ import {
 import { useMemo, useState } from "react";
 import { useProjectStore } from "../store/projectStore.js";
 import { Panel } from "./Panel.js";
+import { getIllustration, TemplateArt } from "./ItemArt.js";
+import { useVanilla, textureFor, useVanillaStationTags } from "../vanilla.js";
+import { VanillaButton } from "./VanillaPicker.js";
 
 export const types = {
   shaped: { label: "有序合成", icon: Grid3X3 },
   shapeless: { label: "无序合成", icon: Shuffle },
   furnace: { label: "熔炼", icon: Flame },
-};
-const stations: Record<string, string> = {
-  furnace: "熔炉",
-  blast_furnace: "高炉",
-  smoker: "烟熏炉",
-  campfire: "营火",
-  soul_campfire: "灵魂营火",
 };
 const vanilla: Record<string, string> = {
   stick: "木棍",
@@ -86,6 +85,7 @@ interface Choice {
   name: string;
   image?: string;
   custom?: boolean;
+  illustration?: ReturnType<typeof getIllustration>;
 }
 const basic: Choice[] = Object.entries(vanilla).map(([id, name]) => ({
   id: "minecraft:" + id,
@@ -101,6 +101,12 @@ function icon(item: Choice) {
         src={"data:image/png;base64," + item.image}
         alt=""
       />
+    );
+  if (item.illustration)
+    return (
+      <span className="block size-7 shrink-0" title="默认图示">
+        <TemplateArt id={item.illustration} />
+      </span>
     );
   return item.custom ? (
     <Box size={20} className="shrink-0 text-emerald-300" />
@@ -119,28 +125,83 @@ interface Props {
 
 export function RecipeEditor({ initial, path, output, onClose, onSaved }: Props) {
   const { namespace, snapshot, saveRecipe } = useProjectStore();
+  const { assets, error: assetError } = useVanilla();
+  const [template, setTemplate] = useState<string>();
+  const [visibleCount, setVisibleCount] = useState(60);
   const [recipe, setRecipe] = useState(() => initial ?? emptyRecipe(namespace, output));
   const [active, setActive] = useState(0);
   const [query, setQuery] = useState("");
   const [error, setError] = useState("");
   const [dirty, setDirty] = useState(false);
   const [preview, setPreview] = useState(false);
-  const choices = useMemo(() => {
-    const project = listRegisteredItems(VirtualFileSystem.fromSnapshot(snapshot))
+  const [stationInput, setStationInput] = useState("");
+  const [stationDrafts, setStationDrafts] = useState<Partial<Record<Recipe["kind"], string[]>>>({});
+  const [stationError, setStationError] = useState("");
+  const choices = useMemo<Choice[]>(() => {
+    const project: Choice[] = listRegisteredItems(VirtualFileSystem.fromSnapshot(snapshot))
       .filter((i) => !i.parseError)
       .map((i) => ({
         id: i.identifier,
         name: i.displayNameZh || i.displayNameEn || i.identifier,
         image: i.iconBase64,
         custom: true,
+        illustration: getIllustration(i.components),
       }));
-    return [...project, ...basic];
-  }, [snapshot]);
+    const taken = new Set(project.map((item) => item.id));
+    const base: Choice[] = assets
+      ? Object.entries(assets.names).map(([key, [name, texture]]) => ({
+          id: "minecraft:" + key,
+          name: vanilla[key] ?? name,
+          image: textureFor(assets, snapshot, texture),
+        }))
+      : basic;
+    return [...project, ...base.filter((row) => !taken.has(row.id))];
+  }, [snapshot, assets]);
   const search = query.trim().toLowerCase();
   const visible = choices.filter(
     (i) => i.name.toLowerCase().includes(search) || i.id.toLowerCase().includes(search),
   );
   const { kind, slots, identifier } = recipe;
+  const vanillaTags = useVanillaStationTags(kind);
+  const projectStations = useMemo(
+    () => listRecipeStations(VirtualFileSystem.fromSnapshot(snapshot), kind),
+    [snapshot, kind],
+  );
+  const stationOptions = new Map<string, string>();
+  for (const id of vanillaTags) {
+    const name = assets?.names[id]?.[0] ?? assets?.names[id + "_block"]?.[0] ?? vanilla[id] ?? id;
+    stationOptions.set(id, name);
+  }
+  for (const { id, label } of projectStations) {
+    if (!stationOptions.has(id) || (label !== id && !vanillaTags.has(id)))
+      stationOptions.set(id, label);
+  }
+  for (const id of recipe.stations)
+    if (id !== "deprecated" && !stationOptions.has(id)) stationOptions.set(id, id);
+  function addStation() {
+    const tag = stationInput.trim();
+    if (!tag) return;
+    if (tag === "deprecated") {
+      setStationError("deprecated 是停用标记，请填写工作站标签。");
+      return;
+    }
+    if (recipe.stations.includes(tag)) {
+      setStationError("已选择此工作站标签。");
+      return;
+    }
+    change({ stations: [...recipe.stations, tag] });
+    setStationInput("");
+    setStationError("");
+  }
+  function switchKind(next: Recipe["kind"]) {
+    if (next === kind) return;
+    setStationDrafts({ ...stationDrafts, [kind]: recipe.stations });
+    const stations = stationDrafts[next] ?? [defaultStation(next)];
+    change({ kind: next, count: next === "furnace" ? 1 : recipe.count, stations });
+    setStationInput("");
+    setStationError("");
+    setActive(0);
+  }
   const furnace = kind === "furnace";
   const limit = furnace ? 1 : 9;
   function change(patch: Partial<Recipe>) {
@@ -218,9 +279,9 @@ export function RecipeEditor({ initial, path, output, onClose, onSaved }: Props)
     <Panel title={path ? "编辑配方" : "新建配方"} layout="editor" onClose={close}>
       <div className="grid min-h-0 flex-1 content-start overflow-y-auto md:grid-cols-[minmax(0,1fr)_minmax(17rem,34%)] md:grid-rows-[minmax(0,1fr)] md:overflow-hidden">
         <div className="min-w-0 space-y-4 p-3 sm:p-5 md:overflow-y-auto">
-          {path ? (
+          {path || template ? (
             <p className="break-all text-xs text-zinc-400">
-              {types[kind].label} · {path}
+              {types[kind].label} · {path ?? "原版配方模板 · 保留原版 ID 可覆盖同名配方"}
             </p>
           ) : (
             <div className="flex gap-1 rounded-xl bg-zinc-950 p-1">
@@ -233,8 +294,7 @@ export function RecipeEditor({ initial, path, output, onClose, onSaved }: Props)
                     aria-pressed={kind === k}
                     className="action flex-1 gap-1 px-1 text-xs sm:text-sm"
                     onClick={() => {
-                      change({ kind: k, count: k === "furnace" ? 1 : recipe.count });
-                      setActive(0);
+                      switchKind(k);
                     }}
                   >
                     <Icon size={16} />
@@ -302,27 +362,74 @@ export function RecipeEditor({ initial, path, output, onClose, onSaved }: Props)
               </button>
             </div>
           </div>
-          {furnace && (
-            <div className="flex flex-wrap gap-1">
-              {[...new Set([...Object.keys(stations), ...recipe.stations])].map((tag) => (
-                <button
-                  type="button"
-                  key={tag}
-                  aria-pressed={recipe.stations.includes(tag)}
-                  className="action text-xs"
-                  onClick={() =>
-                    change({
-                      stations: recipe.stations.includes(tag)
-                        ? recipe.stations.filter((t) => t !== tag)
-                        : [...recipe.stations, tag],
-                    })
-                  }
-                >
-                  {stations[tag] ?? tag}
-                </button>
-              ))}
+          <fieldset className="grid min-w-0 gap-2">
+            <legend className="mb-2 text-xs text-zinc-400">适用工作站 · 可多选</legend>
+            <div className="flex max-h-44 flex-wrap gap-1 overflow-y-auto">
+              {Array.from(stationOptions, ([tag, label]) => {
+                const selected = recipe.stations.includes(tag);
+                return (
+                  <button
+                    key={tag}
+                    type="button"
+                    title={tag}
+                    aria-pressed={selected}
+                    className="action max-w-full flex-wrap break-all px-2 text-xs"
+                    onClick={() => {
+                      setStationError("");
+                      change({
+                        stations: selected
+                          ? recipe.stations.filter((t) => t !== tag)
+                          : [...recipe.stations, tag],
+                      });
+                    }}
+                  >
+                    {label}
+                    {label !== tag && !vanillaTags.has(tag) && (
+                      <code className="text-[11px] opacity-75">{tag}</code>
+                    )}
+                  </button>
+                );
+              })}
             </div>
-          )}
+            <div className="flex gap-2">
+              <input
+                className="control min-w-0 flex-1 font-mono text-xs"
+                aria-label="自定义工作站标签"
+                placeholder={
+                  furnace ? "熔炼标签，例如 alloy_furnace" : "合成标签，例如 gem_workbench"
+                }
+                value={stationInput}
+                onChange={(event) => {
+                  setStationInput(event.target.value);
+                  setStationError("");
+                }}
+                onKeyDown={(event) => {
+                  if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+                  event.preventDefault();
+                  addStation();
+                }}
+              />
+              <button
+                type="button"
+                className="action"
+                disabled={!stationInput.trim()}
+                onClick={addStation}
+              >
+                <Plus size={14} />
+                添加标签
+              </button>
+            </div>
+            {stationError && (
+              <p role="alert" className="text-xs text-amber-300">
+                {stationError}
+              </p>
+            )}
+            <p className="text-xs leading-relaxed text-zinc-400">
+              {furnace
+                ? "自定义熔炉需由模组实现熔炼逻辑，请填写它能识别的配方标签。"
+                : "自定义工作台按 crafting_tags 匹配配方。多个工作台可以共用同一标签。"}
+            </p>
+          </fieldset>
           <div className="flex gap-2">
             <label className="grid min-w-0 flex-1 gap-1.5 text-xs text-zinc-400">
               产物 ID
@@ -364,7 +471,7 @@ export function RecipeEditor({ initial, path, output, onClose, onSaved }: Props)
               {JSON.stringify(
                 recipeDocument(
                   recipe,
-                  path ? VirtualFileSystem.fromSnapshot(snapshot).readText(path) : undefined,
+                  path ? VirtualFileSystem.fromSnapshot(snapshot).readText(path) : template,
                 ),
                 null,
                 2,
@@ -373,12 +480,34 @@ export function RecipeEditor({ initial, path, output, onClose, onSaved }: Props)
           )}
         </div>
         <div className="flex min-h-0 flex-col gap-3 border-ink/8 bg-zinc-950/30 p-4 max-md:border-t md:border-l">
-          <h3 className="font-medium">
-            物品选择{" "}
-            <span className="ml-1 text-xs text-zinc-400">
-              点击填入{active === 9 ? "产物" : "材料 " + (active + 1)}
-            </span>
-          </h3>
+          <div className="flex flex-wrap items-center justify-between gap-1">
+            <h3 className="font-medium">
+              物品选择{" "}
+              <span className="ml-1 text-xs text-zinc-400">
+                点击填入{active === 9 ? "产物" : "材料 " + (active + 1)}
+              </span>
+            </h3>
+            {!path && (
+              <VanillaButton
+                kind="recipes"
+                onDraft={(entry) => {
+                  if (dirty && !window.confirm("用原版配方替换当前未保存的草稿？")) return;
+                  const source = JSON.stringify(entry.doc);
+                  setStationInput("");
+                  setStationError("");
+                  setRecipe(readRecipe(source));
+                  setTemplate(source);
+                  setActive(0);
+                  setQuery("");
+                  setDirty(true);
+                  setError("");
+                }}
+              />
+            )}
+          </div>
+          {assetError && (
+            <p className="text-xs text-amber-300">原版贴图暂时不可用，仍可输入物品 ID。</p>
+          )}
           <input
             type="search"
             aria-label="搜索或输入物品 ID"
@@ -386,10 +515,16 @@ export function RecipeEditor({ initial, path, output, onClose, onSaved }: Props)
             className="control w-full shrink-0"
             placeholder="搜索物品或输入完整 ID"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setVisibleCount(60);
+            }}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-                const id = search.includes(":") ? manual : (visible[0]?.id ?? manual);
+                const id =
+                  search.includes(":") || visible.some((item) => item.id === manual)
+                    ? manual
+                    : (visible[0]?.id ?? manual);
                 if (recipeItemId.test(id)) place(active, id);
               }
             }}
@@ -404,12 +539,12 @@ export function RecipeEditor({ initial, path, output, onClose, onSaved }: Props)
               {manual}
             </button>
           )}
-          <div className="min-h-0 space-y-1 md:overflow-y-auto">
-            {visible.map((item, i) => (
+          <div key={search} className="min-h-0 space-y-1 overflow-y-auto max-md:max-h-80">
+            {visible.slice(0, visibleCount).map((item, i) => (
               <div key={item.id}>
                 {(i === 0 || !!visible[i - 1]?.custom !== !!item.custom) && (
                   <p className="py-2 text-xs text-zinc-500">
-                    {item.custom ? "项目物品" : "常用原版材料"}
+                    {item.custom ? "项目物品" : "原版物品与方块"}
                   </p>
                 )}
                 <button
@@ -429,6 +564,15 @@ export function RecipeEditor({ initial, path, output, onClose, onSaved }: Props)
                 </button>
               </div>
             ))}
+            {visible.length > visibleCount && (
+              <button
+                type="button"
+                className="action w-full"
+                onClick={() => setVisibleCount(visibleCount + 60)}
+              >
+                显示更多 · {visibleCount} / {visible.length}
+              </button>
+            )}
             {!visible.length && (
               <p className="text-xs text-zinc-400">没有匹配项，可直接输入命名空间和物品 ID。</p>
             )}
@@ -449,7 +593,11 @@ export function RecipeEditor({ initial, path, output, onClose, onSaved }: Props)
           className="action primary"
           onClick={() => {
             try {
-              saveRecipe(recipe, path, !!output);
+              if (stationInput.trim()) {
+                setStationError("请先添加标签或清空输入框。");
+                return;
+              }
+              saveRecipe(recipe, path, !!output, template);
               onSaved();
             } catch (err) {
               setError(err instanceof Error ? err.message : String(err));
