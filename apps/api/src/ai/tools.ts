@@ -17,6 +17,7 @@ import {
 } from "@mc-studio/bedrock";
 import { tool } from "ai";
 import { z } from "zod";
+import { changedFiles, introducedIssues } from "./changes.js";
 import {
   drawing,
   drawTexture,
@@ -31,7 +32,8 @@ export const BEDROCK_SYSTEM_PROMPT = `你是 MC Addon Studio 的基岩版模组�
 分析时先用 analyze_project，再按需追踪引用、搜索、读取文件和校验。只分析、解释或提供建议时不要写文件。列出具体路径、原因和影响。
 修复时先校验和读取问题文件，优先使用结构化工具、精确替换和已有资源。只修复任务范围内的问题，不删除未知字段、不修改无关内容，不用占位图掩盖缺失资源。信息不足时说明缺少什么。
 制作时先检查已有 ID 和路径，按项目命名空间创建。添加物品后使用 draw_texture 绘制原创像素贴图并绑定，除非用户另有要求。默认 16×16，透明背景、清晰轮廓、深浅分层和高光，逐行核对长度。局部修改先用 inspect_texture 查看像素，再用 retouch_texture 改色或点绘。替换已有贴图前检查共享引用，单件物品优先新建独立贴图。配方使用实际工作站标签。
-先完成有依赖的前一步，再调用下一步。根据工具错误调整。修改后调用 validate_project，修正本轮引入的问题，说明仍存在的问题。改动只在草稿中，需用户确认应用。不要声称已经运行游戏。`;
+复杂任务先列清用户要的交付项，按依赖顺序实际执行，不要只返回计划。多处相互依赖的文本改动可用 edit_files 原子提交。失败后按原因重读原文或修正参数，不要重复提交同一错误，也不要重做已成功的步骤。
+修改后调用 validate_project，优先修复 introduced 中本轮新增的错误，不顺带修改无关旧问题。逐项核对工具返回，说明未完成项和原因。改动只在草稿中，需用户确认应用。不要声称已经运行游戏。`;
 
 export function issueSummary(validation: ValidationResult, offset = 0) {
   const errors = validation.issues.filter((i) => i.severity === "error");
@@ -46,24 +48,28 @@ const offset = z.number().int().nonnegative().optional();
 const filePath = z.string().min(1);
 const itemPath = z.string().regex(/^BP\/items\/.+\.json$/);
 const empty = z.object({});
+const replacement = z.object({ path: filePath, before: z.string().min(1), after: z.string() });
 
 export function createBedrockAiTools(
   vfs: VirtualFileSystem,
   namespace = "myteam",
-  readonly = false,
+  options: { baseline?: ValidationResult; writable?: ReadonlySet<string> } = {},
 ) {
   function inspect() {
     return analyzeProject(vfs, namespace);
   }
   // Apply each tool atomically. An invalid atlas or failed binding must not leave a partial file.
   function edit<T>(run: (draft: VirtualFileSystem) => T) {
-    if (readonly) return { ok: false, error: "只读模式不可写入。" };
     try {
       const draft = vfs.clone();
       const result = run(draft);
-      for (const path of draft.listFiles()) {
-        const entry = draft.getEntry(path)!;
-        if (entry.kind === "text") vfs.writeText(path, entry.content);
+      const paths = changedFiles(vfs, draft);
+      const outside = paths.find((path) => options.writable && !options.writable.has(path));
+      if (outside) throw new Error(`自动修正不能改动本轮范围外的文件：${outside}`);
+      for (const path of paths) {
+        const entry = draft.getEntry(path);
+        if (!entry) vfs.delete(path);
+        else if (entry.kind === "text") vfs.writeText(path, entry.content);
         else vfs.writeBase64(path, entry.base64);
       }
       return result;
@@ -174,7 +180,12 @@ export function createBedrockAiTools(
         "Read a project text file, 16000 characters per page. PNGs return metadata only.",
       parameters: z.object({ path: filePath, offset }),
       execute: async ({ path, offset = 0 }) => {
-        const file = vfs.getEntry(path);
+        let file;
+        try {
+          file = vfs.getEntry(path);
+        } catch {
+          return { found: false, path, error: "路径无效，请用 list_files 获取项目内的准确路径。" };
+        }
         if (!file) return { found: false, path };
         if (file.kind === "binary")
           return {
@@ -216,12 +227,18 @@ export function createBedrockAiTools(
     }),
     validate_project: tool({
       description:
-        "Validate latest draft, returning counts, paths, pointers and errors first, 30 per page.",
+        "Validate the draft. Returns 30 issues per page plus introduced (new errors first, compared to this request's input).",
       parameters: z.object({ offset }),
-      execute: async ({ offset }) => issueSummary(inspect().validation, offset),
+      execute: async ({ offset }) => {
+        const { validation } = inspect();
+        const introduced = options.baseline && introducedIssues(options.baseline, validation);
+        return {
+          ...issueSummary(validation, offset),
+          introduced: introduced && issueSummary({ valid: !introduced.some((i) => i.severity === "error"), issues: introduced }, offset),
+        };
+      },
     }),
   };
-  if (readonly) return readers;
   function saveText(draft: VirtualFileSystem, path: string, content: string) {
     const target = normalizeVfsPath(path);
     if (
@@ -233,26 +250,39 @@ export function createBedrockAiTools(
     draft.writeText(target, content);
     return { ok: true, path: target };
   }
+  function replaceText(draft: VirtualFileSystem, { path, before, after }: z.infer<typeof replacement>) {
+    const entry = draft.getEntry(path);
+    if (entry?.kind !== "text") throw new Error(`${path} 不是已有文本文件，请核对路径。`);
+    const pos = entry.content.indexOf(before);
+    if (pos === -1) throw new Error(`${path} 找不到原文，请用 read_file 重读后按原样替换。`);
+    if (pos !== entry.content.lastIndexOf(before))
+      throw new Error(`${path} 有多处匹配，请在 before 和 after 中补充相邻行来唯一定位。`);
+    return saveText(draft, path, entry.content.replace(before, () => after));
+  }
   return {
     ...readers,
     edit_file: tool({
       description:
         "Repair or change one unique exact substring in a text file. Preserve other fields. Resulting JSON must parse.",
-      parameters: z.object({ path: filePath, before: z.string().min(1), after: z.string() }),
-      execute: async ({ path, before, after }) =>
+      parameters: replacement,
+      execute: async (input) => edit((draft) => replaceText(draft, input)),
+    }),
+    edit_files: tool({
+      description:
+        "Apply 1–24 related exact replacements in order as one transaction. Each before must match once and each resulting JSON must parse. Any failure rolls back the entire batch.",
+      parameters: z.object({ edits: z.array(replacement).min(1).max(24) }),
+      execute: async ({ edits }) =>
         edit((draft) => {
-          const entry = draft.getEntry(path);
-          if (
-            entry?.kind !== "text" ||
-            !entry.content.includes(before) ||
-            entry.content.indexOf(before) !== entry.content.lastIndexOf(before)
-          )
-            throw new Error("请重新读取目标文件并提供唯一匹配的原文。");
-          return saveText(
-            draft,
-            path,
-            entry.content.replace(before, () => after),
-          );
+          const paths = new Set<string>();
+          for (const [index, input] of edits.entries()) {
+            try {
+              paths.add(replaceText(draft, input).path);
+            } catch (err) {
+              const reason = err instanceof Error ? err.message : String(err);
+              throw new Error(`第 ${index + 1} 项（${input.path}）失败，整批未写入：${reason}`);
+            }
+          }
+          return { ok: true, replacements: edits.length, paths: [...paths] };
         }),
     }),
     write_file: tool({

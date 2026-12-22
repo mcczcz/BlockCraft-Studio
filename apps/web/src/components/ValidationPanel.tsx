@@ -1,6 +1,6 @@
 import type { ValidationIssue } from "@mc-studio/bedrock";
 import { findNodeAtLocation, parseTree, type ParseError } from "jsonc-parser";
-import { ArrowUpRight, CheckCircle2, Download, Sparkles } from "lucide-react";
+import { ArrowUpRight, CheckCircle2, Download } from "lucide-react";
 import { useProjectStore } from "../store/projectStore.js";
 import { Panel } from "./Panel.js";
 
@@ -27,10 +27,9 @@ interface Props {
   onClose: () => void;
   onLocate: () => void;
   onExport?: () => void;
-  onRepair?: (issue: ValidationIssue) => void;
 }
 
-export function ValidationPanel({ onClose, onLocate, onExport, onRepair }: Props) {
+export function ValidationPanel({ onClose, onLocate, onExport }: Props) {
   const { validation, snapshot, selectFile } = useProjectStore();
   const errors = validation.issues.filter((issue) => issue.severity === "error");
   const warnings = validation.issues.filter((issue) => issue.severity === "warning");
@@ -72,15 +71,6 @@ export function ValidationPanel({ onClose, onLocate, onExport, onRepair }: Props
                 </span>
                 <span className="mt-1 block text-zinc-200">{issue.message}</span>
               </button>
-              {onRepair && (
-                <button
-                  type="button"
-                  className="action justify-self-end text-xs text-emerald-300"
-                  onClick={() => onRepair(issue)}
-                >
-                  <Sparkles size={14} />请 AI 修复此项
-                </button>
-              )}
             </div>
           );
         })}

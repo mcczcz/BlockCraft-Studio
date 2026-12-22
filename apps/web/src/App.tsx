@@ -23,7 +23,8 @@ import { type ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
 import { Panel } from "./components/Panel.js";
 import { ValidationPanel } from "./components/ValidationPanel.js";
 import { HistoryPanel } from "./components/HistoryPanel.js";
-import { AssistantPanel, useAssistant } from "./components/AssistantPanel.js";
+import { AssistantPanel } from "./components/AssistantPanel.js";
+import { assistantScope, type AssistantStatus } from "./components/assistant/useAssistant.js";
 import { ProjectOverview } from "./components/ProjectOverview.js";
 import { ProjectPanel } from "./components/ProjectPanel.js";
 import { AccountPanel } from "./components/AccountPanel.js";
@@ -32,7 +33,7 @@ import { flushProject, saveConflictCopy, useProjectStore } from "./store/project
 import { toggleTheme, useTheme } from "./theme.js";
 import { type Section, type WorkspaceId, modules } from "./workspace.js";
 
-type Tool = "ai" | "validation" | "projects" | "new" | "account" | "export" | "history";
+type Tool = "validation" | "projects" | "new" | "account" | "export" | "history";
 
 export function App() {
   const {
@@ -56,8 +57,11 @@ export function App() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const theme = useTheme();
 
-  const assistant = useAssistant(projectId);
-  const { busy: aiBusy, draft: preview } = assistant;
+  const scope = assistantScope({ user, projectId });
+  const [assistantOpen, setAssistantOpen] = useState(false);
+  const [aiStatus, setAiStatus] = useState<AssistantStatus>("idle");
+  const aiBusy = aiStatus === "busy";
+  const aiPending = aiStatus === "pending";
 
   const [tool, setTool] = useState<Tool | null>(null);
   const [notice, setNotice] = useState("");
@@ -109,7 +113,6 @@ export function App() {
   }
   function openProject(resume: boolean) {
     closeTool();
-    assistant.reset();
     const path = useProjectStore.getState().selectedPath;
     if (!resume || !path) navigate("overview");
     else if (isItemFilePath(path)) navigate("items", "edit");
@@ -293,10 +296,11 @@ export function App() {
         <button
           type="button"
           className="action ml-auto hidden md:inline-flex"
-          onClick={() => setTool("ai")}
+          aria-pressed={assistantOpen}
+          onClick={() => setAssistantOpen((open) => !open)}
         >
           <Sparkles size={17} className="text-emerald-400" />
-          {aiBusy ? "生成中…" : preview ? "AI 待确认" : "AI 助手"}
+          {aiBusy ? "生成中…" : aiPending ? "AI 待确认" : "AI 助手"}
         </button>
         <div className="hidden items-center gap-2 md:flex">{transfers(closeTool)}</div>
         <div className="ml-auto shrink-0 md:hidden">{validationButton}</div>
@@ -352,6 +356,13 @@ export function App() {
             />
           )}
         </main>
+        <AssistantPanel
+          key={scope}
+          scope={scope}
+          open={assistantOpen}
+          onStatus={setAiStatus}
+          onClose={() => setAssistantOpen(false)}
+        />
       </div>
       <footer className="studio-footer studio-footer-bar">
         <Package size={15} className="text-emerald-400/80" />
@@ -363,8 +374,8 @@ export function App() {
         active={active}
         navigate={navigate}
         aiBusy={aiBusy}
-        aiPending={!!preview}
-        onAssistant={() => setTool("ai")}
+        aiPending={aiPending}
+        onAssistant={() => setAssistantOpen(true)}
         transfers={transfers}
         appearance={
           <button
@@ -397,29 +408,9 @@ export function App() {
           </p>
         </Panel>
       )}
-      {tool === "ai" && <AssistantPanel assistant={assistant} onClose={closeTool} />}
       {(tool === "validation" || tool === "export") && (
         <ValidationPanel
           onClose={closeTool}
-          onRepair={
-            assistant.busy || assistant.draft
-              ? undefined
-              : (issue) => {
-                  assistant.prepareRepair(
-                    [
-                      "仅修复以下校验问题，先检查相关文件和引用，保留其他内容。",
-                      issue.path,
-                      issue.pointer,
-                      issue.code,
-                      issue.message,
-                    ]
-                      .filter(Boolean)
-                      .join("\n")
-                      .slice(0, 4000),
-                  );
-                  setTool("ai");
-                }
-          }
           onLocate={() => {
             closeTool();
             navigate("files", "edit");

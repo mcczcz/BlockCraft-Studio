@@ -1,42 +1,12 @@
-import type { ValidationResult, VfsSnapshot } from "@mc-studio/bedrock";
-import { useEffect, useRef, useState } from "react";
-import {
-  Hammer,
-  ScanSearch,
-  Wrench,
-  Palette,
-  Send,
-  Square,
-  LoaderCircle,
-  Check,
-  RotateCcw,
-} from "lucide-react";
-import { useProjectStore } from "../store/projectStore.js";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Check, History, LoaderCircle, MessageSquarePlus, Send, Sparkles, Square, X } from "lucide-react";
 import { Panel } from "./Panel.js";
-import { SnapshotDiff, changedPaths } from "./SnapshotDiff.js";
+import { Preview, summary } from "./assistant/DraftPreview.js";
+import { ReferencePicker } from "./assistant/ReferencePicker.js";
+import { ThreadList } from "./assistant/ThreadList.js";
+import type { Call } from "./assistant/history.js";
+import { type Assistant, type AssistantStatus, useAssistant } from "./assistant/useAssistant.js";
 
-const modes = {
-  build: {
-    label: "制作",
-    icon: Hammer,
-    example: "制作一把攻击力 12、耐久 900 的寒冰剑，绘制配套像素图标并添加合成配方。",
-  },
-  analyze: {
-    label: "只读分析",
-    icon: ScanSearch,
-    example: "分析整个模组的内容、依赖和引用关系，列出最影响使用的问题与建议。",
-  },
-  repair: {
-    label: "修复错误",
-    icon: Wrench,
-    example: "检查项目校验错误，修复可以确定原因的问题，保留原有玩法并说明未解决项。",
-  },
-  draw: {
-    label: "绘制贴图",
-    icon: Palette,
-    example: "为当前物品绘制 16×16 透明像素图标，使用深色描边、蓝色渐变和白色高光，绑定到该物品。",
-  },
-};
 const labels: Record<string, string> = {
   analyze_project: "分析项目",
   inspect_references: "追踪引用",
@@ -47,6 +17,11 @@ const labels: Record<string, string> = {
   list_stations: "查找工作站",
   validate_project: "校验项目",
   edit_file: "修订文件",
+  edit_files: "批量修订文件",
+  tool_parameters: "工具参数检查",
+  check_draft: "草稿复检",
+  correct_draft: "开始自动修正",
+  verify_correction: "修正结果",
   write_file: "写入草稿",
   add_item: "创建物品",
   draw_texture: "绘制贴图",
@@ -57,184 +32,6 @@ const labels: Record<string, string> = {
   remove_item_component: "移除组件",
   save_recipe: "编辑配方",
 };
-type Call = { name: string; target?: string; error?: string };
-type Turn = { role: "user" | "assistant"; content: string; calls?: Call[] };
-type Draft = {
-  base: VfsSnapshot;
-  result: VfsSnapshot;
-  paths: string[];
-  before: ValidationResult;
-  after: ValidationResult;
-};
-type EventData =
-  | { type: "tool"; call: Call }
-  | { type: "result"; reply: string; snapshot: VfsSnapshot; validation: ValidationResult }
-  | { type: "error"; error: string }
-  | { type: "start" };
-
-async function request(body: unknown, signal: AbortSignal, progress: (call: Call) => void) {
-  const response = await fetch("/api/ai/assist", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Accept: "application/x-ndjson" },
-    body: JSON.stringify(body),
-    signal,
-  });
-  if (!response.ok || !response.body) {
-    const data = await response.json().catch(() => null);
-    throw new Error(data?.error ?? "请求失败，状态码 " + response.status);
-  }
-  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-  let pending = "";
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    pending += value;
-    let pos = pending.indexOf("\n");
-    while (pos !== -1) {
-      const event = JSON.parse(pending.slice(0, pos)) as EventData;
-      pending = pending.slice(pos + 1);
-      if (event.type === "error") throw new Error(event.error);
-      if (event.type === "tool") progress(event.call);
-      if (event.type === "result") return event;
-      pos = pending.indexOf("\n");
-    }
-  }
-  throw new Error("连接中断，请重试。");
-}
-
-export function useAssistant(projectId: string) {
-  const [mode, setMode] = useState<keyof typeof modes>("build");
-  const [prompt, setPrompt] = useState("");
-  const [turns, setTurns] = useState<Turn[]>([]);
-  const [calls, setCalls] = useState<Call[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [draft, setDraft] = useState<Draft>();
-  const [error, setError] = useState("");
-  const current = useRef<AbortController | undefined>(undefined);
-  function stop() {
-    current.current?.abort();
-    current.current = undefined;
-    setBusy(false);
-    setCalls([]);
-  }
-  function reset() {
-    stop();
-    setDraft(undefined);
-    setTurns([]);
-    setError("");
-    setPrompt("");
-    setMode("build");
-  }
-  useEffect(() => () => current.current?.abort(), []);
-  useEffect(() => {
-    reset();
-  }, [projectId]);
-  function prepareRepair(message: string) {
-    setMode("repair");
-    setError("");
-    setPrompt(message);
-  }
-  function finish(apply: boolean) {
-    if (!draft) return;
-    const state = useProjectStore.getState();
-    if (apply) {
-      if (state.snapshot !== draft.base || state.projectId !== projectId) return;
-      state.applySnapshot(draft.result);
-    }
-    setTurns((t) => [
-      ...t,
-      {
-        role: "assistant",
-        content: apply
-          ? "用户已应用 " + draft.paths.length + " 个文件的修改，可在项目中撤销。"
-          : "用户已放弃草稿，修改未写入。",
-      },
-    ]);
-    setDraft(undefined);
-    setError("");
-  }
-  async function submit() {
-    const text = prompt.trim();
-    if (!text || current.current) return;
-    const state = useProjectStore.getState();
-    if (state.projectId !== projectId || (draft && state.snapshot !== draft.base)) return;
-    const controller = new AbortController();
-    current.current = controller;
-    setBusy(true);
-    setCalls([]);
-    setError("");
-    const trace: Call[] = [];
-    const snapshot = draft?.result ?? state.snapshot;
-    const base = draft?.base ?? state.snapshot;
-    try {
-      const data = await request(
-        {
-          mode,
-          prompt: text,
-          namespace: state.namespace,
-          selectedPath: state.selectedPath,
-          snapshot,
-          history: turns
-            .slice(-10)
-            .map((t) => ({ role: t.role, content: t.content.slice(0, 4000) })),
-        },
-        controller.signal,
-        (call) => {
-          if (current.current !== controller) return;
-          trace.push(call);
-          setCalls([...trace]);
-        },
-      );
-      if (current.current !== controller || useProjectStore.getState().projectId !== projectId)
-        return;
-      const paths = changedPaths(base, data.snapshot);
-      const changes = changedPaths(snapshot, data.snapshot);
-      setDraft(
-        paths.length
-          ? {
-              base,
-              result: data.snapshot,
-              paths,
-              before: draft?.before ?? state.validation,
-              after: data.validation,
-            }
-          : undefined,
-      );
-      setTurns((t) => [
-        ...t,
-        { role: "user", content: text },
-        {
-          role: "assistant",
-          content:
-            data.reply + (mode !== "analyze" && !changes.length ? "\n本轮没有文件变动。" : ""),
-          calls: trace,
-        },
-      ]);
-      setPrompt("");
-    } catch (err) {
-      if (current.current === controller)
-        setError(err instanceof Error ? err.message : "请求失败，请重试。");
-    } finally {
-      if (current.current === controller) stop();
-    }
-  }
-  return {
-    busy,
-    mode,
-    setMode,
-    prompt,
-    setPrompt,
-    turns,
-    calls,
-    draft,
-    finish,
-    prepareRepair,
-    reset,
-    submit,
-    error,
-    stop,
-  };
-}
 
 function Trace({ calls }: { calls: Call[] }) {
   if (!calls.length) return null;
@@ -249,252 +46,263 @@ function Trace({ calls }: { calls: Call[] }) {
     </ol>
   );
 }
-function summary(v: ValidationResult) {
-  const errors = v.issues.filter((i) => i.severity === "error").length;
-  return errors + " 错误 · " + (v.issues.length - errors) + " 警告";
-}
-function Preview({ draft }: { draft: Draft }) {
-  const images = draft.paths.filter((p) => p.endsWith(".png"));
+
+function ExecutionProgress({ calls, startedAt }: { calls: Call[]; startedAt: number }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const seconds = Math.max(0, Math.floor((now - startedAt) / 1000));
+  const last = calls.at(-1);
+  const correcting = calls.some((call) => call.name === "correct_draft");
+  const status = !last
+    ? "正在处理需求…"
+    : last.name === "verify_correction" || last.name === "check_draft"
+      ? "正在整理校验结果…"
+      : last.error
+        ? "正在处理工具报错…"
+        : correcting ? "正在修正新增错误…" : "正在继续执行…";
   return (
-    <section className="space-y-3 rounded-xl border border-ink/10 p-3">
-      <div className="flex items-center gap-2">
-        <h3 className="font-semibold">修改预览</h3>
-        <span className="chip">待确认</span>
-      </div>
-      <div className="flex flex-wrap gap-2">
-        {images.map((path) => {
-          const image = draft.result.files[path];
-          return (
-            image?.kind === "binary" && (
-              <figure key={path} className="w-28">
-                <img
-                  src={"data:image/png;base64," + image.base64}
-                  className="alpha-board size-28 rounded-lg object-contain p-2 [image-rendering:pixelated]"
-                  alt={path}
-                />
-                <figcaption className="mt-1 truncate text-xs" title={path}>
-                  {path.split("/").pop()}
-                </figcaption>
-              </figure>
-            )
-          );
-        })}
-      </div>
-      <p className="text-xs text-zinc-400">
-        校验变化　{summary(draft.before)} →{" "}
-        <span className={draft.after.valid ? "text-emerald-300" : "text-red-300"}>
-          {summary(draft.after)}
+    <div className="space-y-2 rounded-xl border border-ink/8 bg-zinc-950/40 p-3 text-xs">
+      <div className="flex items-center gap-2 text-emerald-300">
+        <LoaderCircle size={15} className="shrink-0 animate-spin" />
+        {status}
+        <span aria-live="off" className="ml-auto shrink-0 font-mono tabular-nums text-zinc-400">
+          {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
         </span>
-      </p>
-      {!!draft.after.issues.length && (
-        <details className="text-xs">
-          <summary className="cursor-pointer">查看草稿中的问题</summary>
-          <div className="max-h-40 space-y-2 overflow-y-auto py-2">
-            {draft.after.issues.map((issue, i) => (
-              <p key={i} className={issue.severity === "error" ? "text-red-300" : "text-amber-300"}>
-                <code>
-                  {issue.path} {issue.pointer}
-                </code>
-                <br />
-                {issue.message}
-              </p>
-            ))}
-          </div>
-        </details>
+      </div>
+      {last && (
+        <>
+          <p className={last.error ? "text-amber-300" : "text-zinc-300"}>
+            最近：{labels[last.name] ?? last.name} <code className="break-all">{last.target}</code>
+            {last.error && <span> · {last.error}</span>}
+          </p>
+          <details>
+            <summary className="cursor-pointer text-zinc-400">查看执行记录 · {calls.length} 条</summary>
+            <div className="mt-2 max-h-48 overflow-y-auto"><Trace calls={calls} /></div>
+          </details>
+        </>
       )}
-      <SnapshotDiff before={draft.base} after={draft.result} paths={draft.paths} />
-    </section>
+    </div>
   );
 }
 
-export function AssistantPanel({
-  assistant: a,
-  onClose,
-}: { assistant: ReturnType<typeof useAssistant>; onClose: () => void }) {
-  const { selectedPath, validation, snapshot, namespace } = useProjectStore();
-  const stale = a.draft && a.draft.base !== snapshot;
+function Messages({ assistant: a }: { assistant: Assistant }) {
+  const { turns } = a.history.thread;
   const latest = useRef<HTMLDivElement>(null);
-  const area = useRef<HTMLTextAreaElement>(null);
+  const preview = useRef<HTMLDivElement>(null);
   useEffect(() => {
     latest.current?.scrollIntoView({ block: "start" });
-  }, [a.turns, a.busy, a.calls]);
-  const example = modes[a.mode].example;
+  }, [turns, a.busy, a.calls]);
   return (
-    <Panel layout="picker" title="AI 模组助手" onClose={onClose}>
-      <div className="shrink-0 space-y-2 border-b border-ink/8 p-3">
-        <div className="grid grid-cols-4 gap-1">
-          {(Object.keys(modes) as (keyof typeof modes)[]).map((key) => {
-            const { label, icon: Icon } = modes[key];
-            return (
-              <button
-                key={key}
-                className="action min-w-0 flex-col px-1 text-xs sm:flex-row sm:text-sm"
-                disabled={a.busy}
-                type="button"
-                aria-pressed={key === a.mode}
-                onClick={() => a.setMode(key)}
-              >
-                <Icon size={16} />
-                {label}
-              </button>
-            );
-          })}
-        </div>
-        <div className="flex items-center gap-2 text-xs text-zinc-400">
-          <span className="shrink-0">{summary(a.draft?.after ?? validation)}</span>
-          <code className="ml-auto truncate" title={selectedPath ?? namespace}>
-            {selectedPath ?? namespace}
-          </code>
-        </div>
-      </div>
+    <>
       <div
-        className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 text-sm [overflow-wrap:anywhere]"
+        className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-4 text-sm [overflow-wrap:anywhere]"
         aria-live="polite"
       >
-        {!a.turns.length && !a.busy && (
-          <div className="space-y-3 py-3">
-            <h3 className="font-semibold">
-              {a.mode === "analyze"
-                ? "分析模式只能读取项目"
-                : a.mode === "repair"
-                  ? "从校验问题开始修复"
-                  : a.mode === "draw"
-                    ? "画一张透明像素贴图"
-                    : "为当前模组制作内容"}
-            </h3>
-            <p className="text-zinc-400">
-              助手可以读取项目文件、追踪资源引用和运行校验。修改会先生成草稿，确认后才写入项目。
+        {!turns.length && !a.busy && (
+          <div className="space-y-2 py-3">
+            <h3 className="font-semibold">想给这个模组加点什么？</h3>
+            <p className="leading-relaxed text-zinc-400">
+              直接提问，或选好参考文件再描述需求。修改会先生成草稿，确认后才写入项目。
             </p>
-            <button
-              type="button"
-              className="block w-full rounded-xl border border-ink/10 bg-zinc-950/50 p-4 text-left leading-relaxed hover:border-emerald-400/60"
-              onClick={() => {
-                a.setPrompt(example);
-                area.current?.focus();
-              }}
-            >
-              <span className="mb-1 block text-xs text-emerald-300">填入示例</span>
-              {example}
-            </button>
+            <p className="text-xs text-zinc-400">对话和草稿保存在本机，可在历史中删除。</p>
           </div>
         )}
-        {a.turns.map((t, i) => (
+        {turns.map((t, i) => (
           <div
             key={i}
-            ref={!a.busy && i === a.turns.length - 1 ? latest : undefined}
-            className={
-              t.role === "user"
-                ? "ml-auto w-fit max-w-[92%] rounded-xl bg-emerald-400/10 px-4 py-2"
-                : "space-y-2"
-            }
+            ref={!a.busy && i === turns.length - 1 ? latest : undefined}
+            className={t.role === "user"
+              ? "ml-auto w-fit max-w-[92%] rounded-xl bg-emerald-400/10 px-4 py-2"
+              : "space-y-2"}
           >
             {!!t.calls?.length && (
               <details className="rounded-lg bg-zinc-950/60 p-2">
                 <summary className="cursor-pointer text-xs text-zinc-400">
-                  工具记录 · {t.calls.length} 次调用
+                  执行记录 · {t.calls.length} 条
                   {t.calls.some((c) => c.error) ? " · 包含失败记录" : ""}
                 </summary>
-                <div className="pt-2">
-                  <Trace calls={t.calls} />
-                </div>
+                <div className="pt-2"><Trace calls={t.calls} /></div>
               </details>
             )}
             <p className="whitespace-pre-wrap leading-relaxed">{t.content}</p>
+            {t.files?.map((path) => (
+              <code key={path} className="mt-1 block break-all text-xs text-emerald-300">@{path}</code>
+            ))}
           </div>
         ))}
         {a.busy && (
-          <div className="space-y-3" ref={latest}>
+          <div className="space-y-3">
             <p className="ml-auto w-fit rounded-xl bg-emerald-400/10 px-4 py-2">{a.prompt}</p>
-            <Trace calls={a.calls} />
-            <p className="flex items-center gap-2 text-xs text-emerald-300">
-              <LoaderCircle size={15} className="animate-spin" />
-              {a.calls.length ? "正在整理工具结果…" : "正在读取项目并处理需求…"}
-            </p>
+            <div ref={latest}>
+              <ExecutionProgress calls={a.calls} startedAt={a.startedAt} />
+            </div>
           </div>
-        )}
-        {a.draft && <Preview draft={a.draft} />}
-      </div>
-      <div className="shrink-0 space-y-2 border-t border-ink/10 p-3">
-        {a.error && (
-          <p role="alert" className="max-h-20 overflow-auto break-all text-xs text-red-300">
-            {a.error}
-          </p>
         )}
         {a.draft && (
-          <div className="flex flex-wrap items-center gap-2">
-            <p className="min-w-32 flex-1 text-xs text-zinc-400">
-              {stale
-                ? "项目已变化，请放弃草稿后重新生成。"
-                : "可继续调整草稿。一次应用全部修改，可撤销。"}
-            </p>
-            <button
-              type="button"
-              className="action text-xs"
-              disabled={a.busy}
-              onClick={() => a.finish(false)}
-            >
-              放弃草稿
-            </button>
-            <button
-              type="button"
-              className="action primary text-xs"
-              disabled={!!stale || a.busy}
-              onClick={() => a.finish(true)}
-            >
-              <Check size={15} />
-              确认应用
-            </button>
+          <div ref={preview}>
+            <Preview assistant={a} draft={a.draft} />
           </div>
         )}
-        <form
-          className="flex items-end gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void a.submit();
-          }}
-        >
-          <textarea
-            ref={area}
-            aria-label="发送给 AI 的需求"
-            className="control min-w-0 flex-1 resize-none"
-            rows={2}
-            maxLength={4000}
-            value={a.prompt}
-            onChange={(e) => a.setPrompt(e.target.value)}
-            disabled={a.busy || !!stale}
-            placeholder={a.draft ? "继续调整这份草稿…" : example}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                e.preventDefault();
-                void a.submit();
-              }
-            }}
-          />
-          <div className="grid gap-1">
-            {a.busy ? (
-              <button type="button" className="action" onClick={a.stop}>
-                <Square size={14} />
-                停止
-              </button>
-            ) : (
-              <button
-                type="submit"
-                className="action primary"
-                disabled={!a.prompt.trim() || !!stale}
-              >
-                <Send size={15} />
-                发送
-              </button>
-            )}
-            {!a.busy && !a.draft && !!a.turns.length && (
-              <button type="button" className="action text-xs" onClick={a.reset}>
-                <RotateCcw size={13} />
-                新对话
-              </button>
-            )}
-          </div>
-        </form>
       </div>
-    </Panel>
+      {a.draft && (
+        <div className="flex shrink-0 flex-wrap items-center gap-1 border-t border-ink/10 px-3 py-1">
+          <button
+            type="button"
+            className="action mr-auto px-1 text-xs text-amber-300"
+            onClick={() => preview.current?.scrollIntoView({ block: "start" })}
+          >
+            {a.draft.unresolved ? `${a.draft.unresolved} 处冲突` : `查看 ${a.draft.paths.length} 项改动`}
+          </button>
+          <button
+            type="button"
+            className="action px-2 text-xs"
+            disabled={a.busy}
+            onClick={() => a.finish(false)}
+          >
+            放弃草稿
+          </button>
+          <button
+            type="button"
+            className="action primary px-2 text-xs"
+            disabled={!!a.draft.unresolved || a.busy}
+            onClick={() => a.finish(true)}
+          >
+            <Check size={15} />{a.draft.paths.length ? "确认应用" : "结束草稿"}
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
+function Composer({ assistant: a }: { assistant: Assistant }) {
+  return (
+    <div className="shrink-0 space-y-2 border-t border-ink/10 px-3 pt-1 pb-3">
+      <ReferencePicker assistant={a} />
+      {(a.error || a.inputError) && (
+        <p role="alert" className="max-h-20 overflow-auto break-all text-xs text-red-300">
+          {a.error || a.inputError}
+        </p>
+      )}
+      <form
+        className="flex items-end gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void a.submit();
+        }}
+      >
+        <textarea
+          aria-label="发送给 AI 的需求"
+          className="control min-w-0 flex-1 resize-none"
+          rows={2}
+          maxLength={4000}
+          value={a.prompt}
+          onChange={(event) => a.setPrompt(event.target.value)}
+          disabled={a.busy}
+          placeholder={a.draft?.unresolved ? "请先选择冲突文件的版本…" : a.draft ? "继续调整草稿…" : "输入你的问题或需求…"}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              void a.submit();
+            }
+          }}
+        />
+        {a.busy ? (
+          <button type="button" className="action" onClick={a.stop}>
+            <Square size={14} />停止
+          </button>
+        ) : (
+          <button type="submit" className="action primary" disabled={!a.canSend}>
+            <Send size={15} />发送
+          </button>
+        )}
+      </form>
+    </div>
+  );
+}
+
+function Conversation({ assistant: a }: { assistant: Assistant }) {
+  const [historyOpen, setHistoryOpen] = useState(false);
+  return (
+    <>
+      {a.history.saveFailed && (
+        <p role="alert" className="p-2 text-xs text-amber-300">
+          对话未能保存到本机，刷新或切换项目可能丢失草稿。
+        </p>
+      )}
+      {a.history.error && <p role="alert" className="p-2 text-xs text-red-300">{a.history.error}</p>}
+      {historyOpen ? (
+        <ThreadList assistant={a} onBack={() => setHistoryOpen(false)} />
+      ) : a.history.loading ? (
+        <p className="p-4 text-sm text-zinc-400">正在读取本机对话…</p>
+      ) : (
+        <>
+          <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-ink/8 px-3 py-1 text-xs text-zinc-400">
+            <span className="mr-auto">{summary(a.draft?.after ?? a.validation)}</span>
+            <button
+              type="button"
+              className="action px-2 text-xs"
+              disabled={a.busy}
+              onClick={() => setHistoryOpen(true)}
+            >
+              <History size={15} />历史
+            </button>
+            <button
+              type="button"
+              className="action px-2 text-xs"
+              disabled={a.busy || !a.history.thread.turns.length}
+              onClick={() => void a.selectThread()}
+            >
+              <MessageSquarePlus size={15} />新对话
+            </button>
+          </div>
+          <Messages key={a.history.thread.id} assistant={a} />
+          <Composer assistant={a} />
+        </>
+      )}
+    </>
+  );
+}
+
+const wideScreen = window.matchMedia("(min-width: 1200px)");
+function subscribeScreen(onChange: () => void) {
+  wideScreen.addEventListener("change", onChange);
+  return () => wideScreen.removeEventListener("change", onChange);
+}
+
+interface Props {
+  scope: string;
+  open: boolean;
+  onStatus: (status: AssistantStatus) => void;
+  onClose: () => void;
+}
+
+export function AssistantPanel({ scope, open, onStatus, onClose }: Props) {
+  // Keep requests and unsent input alive when the panel is hidden or the layout changes.
+  const assistant = useAssistant(scope, open);
+  const docked = useSyncExternalStore(subscribeScreen, () => wideScreen.matches);
+  useEffect(() => onStatus(assistant.status), [onStatus, assistant.status]);
+  if (!open) return null;
+  const conversation = <Conversation assistant={assistant} />;
+  if (!docked) {
+    return <Panel layout="picker" title="AI 助手" onClose={onClose}>{conversation}</Panel>;
+  }
+  return (
+    <aside
+      aria-label="AI 助手"
+      className="relative flex min-h-0 w-[clamp(22rem,29vw,31rem)] shrink-0 flex-col overflow-hidden border-l border-ink/10 bg-zinc-900/80"
+    >
+      <div className="flex shrink-0 items-center gap-2 border-b border-ink/8 py-1 pr-2 pl-4">
+        <Sparkles size={17} className="text-emerald-400" />
+        <h2 className="font-semibold">AI 助手</h2>
+        <button type="button" aria-label="收起 AI 助手" className="action ml-auto px-2" onClick={onClose}>
+          <X size={18} />
+        </button>
+      </div>
+      {conversation}
+    </aside>
   );
 }

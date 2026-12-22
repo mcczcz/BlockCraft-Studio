@@ -3,18 +3,16 @@ import { diffLines } from "diff";
 import { ChevronRight } from "lucide-react";
 import { useMemo, useState } from "react";
 
+export function sameEntry(a?: VfsEntry, b?: VfsEntry) {
+  if (!a || !b) return a === b;
+  return a.kind === "text"
+    ? b.kind === "text" && a.content === b.content
+    : b.kind === "binary" && a.base64 === b.base64;
+}
+
 export function changedPaths(before: VfsSnapshot, after: VfsSnapshot) {
   const paths = new Set([...Object.keys(before.files), ...Object.keys(after.files)]);
-  return [...paths]
-    .filter((path) => {
-      const a = before.files[path];
-      const b = after.files[path];
-      if (!a || !b) return true;
-      return a.kind === "text"
-        ? b.kind !== "text" || a.content !== b.content
-        : b.kind !== "binary" || a.base64 !== b.base64;
-    })
-    .sort();
+  return [...paths].filter((path) => !sameEntry(before.files[path], after.files[path])).sort();
 }
 
 function FilePreview({ path, entry }: { path: string; entry?: VfsEntry }) {

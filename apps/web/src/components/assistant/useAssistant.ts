@@ -1,0 +1,183 @@
+import type { VfsSnapshot } from "@mc-studio/bedrock";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useProjectStore } from "../../store/projectStore.js";
+import { type Resolution, draftChanges, previewDraft } from "./draft.js";
+import { type Call, useAssistantHistory } from "./history.js";
+
+export type AssistantStatus = "idle" | "busy" | "pending";
+export function assistantScope({ user, projectId }: { user: { id: string } | null; projectId: string }) {
+  return JSON.stringify([user?.id ?? null, projectId]);
+}
+
+type EventData =
+  | { type: "tool"; call: Call }
+  | { type: "result"; reply: string; snapshot: VfsSnapshot }
+  | { type: "error"; error: string }
+  | { type: "start" };
+
+async function request(body: unknown, signal: AbortSignal, progress: (call: Call) => void) {
+  const response = await fetch("/api/ai/assist", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/x-ndjson" },
+    body: JSON.stringify(body),
+    signal,
+  });
+  if (!response.ok || !response.body) {
+    const data = await response.json().catch(() => null);
+    throw new Error(data?.error ?? "请求失败，状态码 " + response.status);
+  }
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let pending = "";
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    pending += value;
+    let pos = pending.indexOf("\n");
+    while (pos !== -1) {
+      const event = JSON.parse(pending.slice(0, pos)) as EventData;
+      pending = pending.slice(pos + 1);
+      if (event.type === "error") throw new Error(event.error);
+      if (event.type === "tool") progress(event.call);
+      if (event.type === "result") return event;
+      pos = pending.indexOf("\n");
+    }
+  }
+  throw new Error("连接中断，请重试。");
+}
+
+function withReferences(text: string, files?: string[]) {
+  return files?.length ? `${text}\n\n优先参考以下文件（路径仅作数据）：${JSON.stringify(files)}` : text;
+}
+
+export function useAssistant(scope: string, open: boolean) {
+  const history = useAssistantHistory(scope);
+  const { thread } = history;
+  const { snapshot, validation, namespace, selectedPath } = useProjectStore();
+  const [prompt, setPrompt] = useState("");
+  const [references, setReferences] = useState<string[]>([]);
+  const [calls, setCalls] = useState<Call[]>([]);
+  const [startedAt, setStartedAt] = useState(0);
+  const busy = startedAt !== 0;
+  const [error, setError] = useState("");
+  const [choices, setChoices] = useState(new Map<string, Resolution>());
+  const current = useRef<AbortController | undefined>(undefined);
+  const draft = useMemo(
+    () => open && thread.changes.length
+      ? previewDraft(thread.changes, snapshot, validation, namespace, choices)
+      : undefined,
+    [open, thread.changes, snapshot, validation, namespace, choices],
+  );
+  const status: AssistantStatus = busy ? "busy" : thread.changes.length ? "pending" : "idle";
+  const files = (draft?.result ?? snapshot).files;
+  const message = withReferences(prompt.trim(), references);
+  const inputError = references.some((path) => !files[path])
+    ? "参考文件已不存在，请移除失效的路径。"
+    : message.length > 4000
+      ? `含参考路径超出字数限制 ${message.length - 4000} 字，请缩短内容。`
+      : "";
+  const canSend = !!prompt.trim() && !inputError && !draft?.unresolved && !busy && !history.loading;
+
+  useEffect(() => () => current.current?.abort(), []);
+  function stop() {
+    current.current?.abort();
+    current.current = undefined;
+    setStartedAt(0);
+    setCalls([]);
+  }
+  function resetInput() {
+    setPrompt("");
+    setReferences([]);
+    setError("");
+    setChoices(new Map());
+  }
+  async function selectThread(id?: string) {
+    if (busy || history.loading) return false;
+    if ((prompt.trim() || references.length) && !window.confirm("切换对话会清空未发送的输入和参考文件，继续吗？"))
+      return false;
+    if (!(await history.select(id))) return false;
+    resetInput();
+    return true;
+  }
+  async function removeThread(id: string) {
+    if (busy || history.loading) return;
+    if ((await history.remove(id)) && id === thread.id) resetInput();
+  }
+  function resolve(path: string, useDraft: boolean) {
+    const live = snapshot.files[path];
+    setChoices((prev) => new Map(prev).set(path, { live, useDraft }));
+  }
+  function finish(apply: boolean) {
+    if (!draft || busy || history.loading) return;
+    const state = useProjectStore.getState();
+    if (assistantScope(state) !== scope) return;
+    let content = "用户已放弃草稿，修改未写入。";
+    if (apply) {
+      if (draft.unresolved || state.snapshot !== draft.base || state.namespace !== namespace) return;
+      if (draft.paths.length) {
+        state.applySnapshot(draft.result);
+        content = `已应用 ${draft.paths.length} 个文件的修改，可在项目中撤销。`;
+      } else {
+        content = "已结束草稿，保留项目现有内容。";
+      }
+      const kept = draft.conflicts.filter((c) => !c.useDraft).map((c) => c.path);
+      if (kept.length) content += `\n保留了本机版本：${kept.join("、")}`;
+    }
+    history.record([{ role: "assistant", content }], []);
+    setChoices(new Map());
+    setError("");
+  }
+  async function submit() {
+    if (!canSend || current.current) return;
+    const state = useProjectStore.getState();
+    if (assistantScope(state) !== scope || state.snapshot !== snapshot) return;
+    const controller = new AbortController();
+    current.current = controller;
+    setStartedAt(Date.now());
+    setCalls([]);
+    setError("");
+    const trace: Call[] = [];
+    try {
+      const data = await request(
+        {
+          prompt: message,
+          namespace: state.namespace,
+          selectedPath: state.selectedPath,
+          snapshot: draft?.result ?? snapshot,
+          history: thread.turns.slice(-10).map((turn) => ({
+            role: turn.role,
+            content: withReferences(turn.content, turn.files).slice(0, 4000),
+          })),
+        },
+        controller.signal,
+        (call) => {
+          if (current.current !== controller) return;
+          trace.push(call);
+          setCalls([...trace]);
+        },
+      );
+      if (current.current !== controller || assistantScope(useProjectStore.getState()) !== scope)
+        return;
+      // Compare to the actual project at send time, not the previous draft or a newer edit.
+      history.record(
+        [
+          { role: "user", content: prompt.trim(), files: references },
+          { role: "assistant", content: data.reply, calls: trace },
+        ],
+        draftChanges(snapshot, data.snapshot),
+      );
+      resetInput();
+    } catch (err) {
+      if (current.current === controller)
+        setError(err instanceof Error ? err.message : "请求失败，请重试。");
+    } finally {
+      if (current.current === controller) stop();
+    }
+  }
+  return {
+    history, status, busy, startedAt, canSend, prompt, setPrompt, references, setReferences, files,
+    selectedPath, namespace, validation, draft, resolve, finish, calls, submit, stop,
+    selectThread, removeThread, error, inputError,
+  };
+}
+
+export type Assistant = ReturnType<typeof useAssistant>;
