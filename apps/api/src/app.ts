@@ -10,11 +10,15 @@ import { stream } from "hono/streaming";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { z } from "zod";
-import { readAiConfig } from "./ai/config.js";
+import { type AiConfig, readAiConfig, reasoningEffortSchema } from "./ai/config.js";
+import { getAiModel } from "./ai/client.js";
 import { executeAssistant } from "./ai/execute.js";
+import { modelPricing } from "./ai/pricing.js";
 import { issueSummary } from "./ai/tools.js";
+import { currentUser } from "./auth.js";
 import { env } from "./env.js";
 import { cloudRoutes } from "./cloud.js";
+import { reserveAiRequest, trackAiRequest } from "./quotas.js";
 
 const vfsEntrySchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("text"), content: z.string() }),
@@ -27,6 +31,8 @@ const vfsSnapshotSchema = z.object({
 });
 
 const aiAssistRequestSchema = z.object({
+  model: z.string().min(1).optional(),
+  reasoningEffort: reasoningEffortSchema.optional(),
   prompt: z.string().min(1).max(4000),
   snapshot: vfsSnapshotSchema,
   namespace: z.string().max(64).optional(),
@@ -37,7 +43,7 @@ const aiAssistRequestSchema = z.object({
     .default([]),
 });
 export function createApp() {
-  const app = new Hono();
+  const app = new Hono<{ Variables: { ai: AiConfig; userId: string } }>();
 
   app.route("/api/cloud", cloudRoutes(vfsSnapshotSchema));
 
@@ -68,20 +74,58 @@ export function createApp() {
     return c.json(validateProject(vfs));
   });
 
+  app.use("/api/ai/*", async (c, next) => {
+    c.header("Cache-Control", "no-store");
+    const user = await currentUser(c);
+    if (!user || user.id !== c.req.header("X-Studio-User")) {
+      return c.json({ error: "请登录当前账号后使用 AI 助手。" }, 401);
+    }
+    c.set("userId", user.id);
+    try {
+      const config = readAiConfig();
+      if (!config.apiKey) return c.json({ error: "服务端尚未配置 AI 密钥。" }, 503);
+      c.set("ai", config);
+    } catch (err) {
+      return c.json({ error: err instanceof Error ? err.message : "AI 配置有误。" }, 503);
+    }
+    await next();
+  });
+
+  app.get("/api/ai/models", (c) => c.json({ models: c.var.ai.models }));
+
   app.post("/api/ai/assist", async (c) => {
     const parsed = aiAssistRequestSchema.safeParse(await c.req.json());
     if (!parsed.success) {
       return c.json({ error: "Invalid request body", details: parsed.error.flatten() }, 400);
     }
 
-    const vfs = VirtualFileSystem.fromSnapshot(parsed.data.snapshot);
-    const baseline = validateProject(vfs, parsed.data.namespace);
+    const { model, reasoningEffort } = parsed.data;
+    const { models } = c.var.ai;
+    const selected = model ? models.find((item) => item.id === model) : models[0];
+    if (!selected) return c.json({ error: "模型不可用，请重新选择。" }, 400);
+    if (reasoningEffort && !selected.reasoningEfforts.includes(reasoningEffort)) {
+      return c.json({ error: "当前模型不支持该思考等级。" }, 400);
+    }
+    const price = modelPricing(selected.id);
+    if (!price) return c.json({ error: "该模型尚未设置 Token 单价，请联系管理员。" }, 503);
     const controller = new AbortController();
-    const run = (notify: (event: unknown) => Promise<void>) =>
-      executeAssistant(parsed.data, vfs, baseline, controller.signal, notify);
+    const generation = getAiModel(c.var.ai, selected.id, c.var.userId, price, reasoningEffort);
+    const reservation = await reserveAiRequest(c.var.userId);
+    if ("error" in reservation) return c.json(reservation, 429);
+    const release = trackAiRequest(reservation.id, controller);
+    const run = async (notify: (event: unknown) => Promise<void>) => {
+      try {
+        const vfs = VirtualFileSystem.fromSnapshot(parsed.data.snapshot);
+        const baseline = validateProject(vfs, parsed.data.namespace);
+        const initial = issueSummary(baseline);
+        await notify({ type: "start", errors: initial.errors, warnings: initial.warnings });
+        return await executeAssistant(parsed.data, generation, vfs, baseline, controller.signal, notify);
+      } finally {
+        await release();
+      }
+    };
     if (c.req.header("Accept")?.includes("application/x-ndjson")) {
       c.header("Content-Type", "application/x-ndjson; charset=utf-8");
-      c.header("Cache-Control", "no-store");
       c.header("X-Accel-Buffering", "no");
       return stream(c, async (writer) => {
         writer.onAbort(() => controller.abort());
@@ -89,8 +133,6 @@ export function createApp() {
           await writer.write(JSON.stringify(event) + "\n");
         }
         try {
-          const initial = issueSummary(baseline);
-          await send({ type: "start", errors: initial.errors, warnings: initial.warnings });
           const result = await run(send);
           await send({ type: "result", ...result });
         } catch (err) {

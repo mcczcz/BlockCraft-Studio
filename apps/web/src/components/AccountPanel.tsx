@@ -2,15 +2,75 @@ import { Cloud, LogOut, UserPlus } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
   type Account,
+  type Quotas,
+  type Usage,
   CloudError,
   createUser,
+  getUsage,
   listUsers,
   login,
   logout,
+  setQuotas,
   setUserDisabled,
 } from "../store/cloudApi.js";
 import { flushProject, useProjectStore } from "../store/projectStore.js";
 import { Panel } from "./Panel.js";
+
+const quotaLabels = {
+  storageMiB: "云端空间（MiB）",
+  aiDaily: "AI 每日次数",
+  aiBudgetCents: "AI 每日预算（美元）",
+  aiPerMinute: "AI 每分钟次数",
+  aiConcurrent: "AI 同时任务数",
+};
+
+function QuotaEditor({
+  account,
+  busy,
+  onSave,
+}: {
+  account: Account;
+  busy: boolean;
+  onSave: (quotas: Quotas) => void;
+}) {
+  return (
+    <form
+      className="grid grid-cols-2 gap-3 border-t border-ink/10 pt-3 pb-2 text-xs"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const data = new FormData(event.currentTarget);
+        onSave({
+          storageMiB: Number(data.get("storageMiB")),
+          aiDaily: Number(data.get("aiDaily")),
+          aiBudgetCents: Math.round(Number(data.get("aiBudgetCents")) * 100),
+          aiPerMinute: Number(data.get("aiPerMinute")),
+          aiConcurrent: Number(data.get("aiConcurrent")),
+        });
+      }}
+    >
+      {(Object.keys(quotaLabels) as (keyof Quotas)[]).map((key) => (
+        <label key={key} className="grid min-w-0 gap-1 text-zinc-400">
+          {quotaLabels[key]}
+          <input
+            className="control w-full"
+            name={key}
+            type="number"
+            min={key === "storageMiB" ? 1 : 0}
+            max={key === "aiBudgetCents" ? 21474836.47 : 2147483647}
+            step={key === "aiBudgetCents" ? 0.01 : 1}
+            defaultValue={key === "aiBudgetCents" ? account[key] / 100 : account[key]}
+            required
+            disabled={busy}
+          />
+        </label>
+      ))}
+      <p className="col-span-2 text-zinc-400">任一 AI 限额设为 0 将暂停该账号的 AI 使用。</p>
+      <button type="submit" className="action primary col-span-2" disabled={busy}>
+        保存额度
+      </button>
+    </form>
+  );
+}
 
 export function AccountPanel({ onClose }: { onClose: () => void }) {
   const { user, saveStatus } = useProjectStore();
@@ -20,6 +80,8 @@ export function AccountPanel({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [members, setMembers] = useState<Account[]>([]);
+  const [editing, setEditing] = useState("");
+  const [usage, setUsage] = useState<Usage>();
   const [notice, setNotice] = useState("");
   async function run(action: () => Promise<void>) {
     setBusy(true);
@@ -34,6 +96,10 @@ export function AccountPanel({ onClose }: { onClose: () => void }) {
     }
   }
   useEffect(() => {
+    if (user)
+      void getUsage(user)
+        .then(setUsage)
+        .catch((err) => setError(err.message));
     if (user?.role !== "admin") return;
     void listUsers(user)
       .then(setMembers)
@@ -105,6 +171,24 @@ export function AccountPanel({ onClose }: { onClose: () => void }) {
             <p className="mt-2 text-xs text-zinc-400">
               {user.role === "admin" ? "网站管理员" : "普通账号"} · 个人云端
             </p>
+            {usage && (
+              <div className="mt-3 space-y-1 text-xs text-zinc-300 tabular-nums">
+                <p>
+                  云端空间 · {(usage.usedBytes / 1048576).toFixed(2)} / {usage.storageMiB} MiB
+                </p>
+                <p>
+                  今日 AI · {usage.aiUsed} / {usage.aiDaily} 次
+                </p>
+                <p>
+                  今日费用 · ${usage.aiSpentUsd.toFixed(5)} / $
+                  {(usage.aiBudgetCents / 100).toFixed(2)}
+                </p>
+                <p>
+                  每分钟 {usage.aiPerMinute} 次 · 同时 {usage.aiConcurrent} 个任务
+                </p>
+                <p className="text-zinc-400">按官方标准价逐步结算，北京时间零点重置。</p>
+              </div>
+            )}
           </div>
           <div className="flex gap-2">
             {saveStatus === "error" && (
@@ -161,34 +245,63 @@ export function AccountPanel({ onClose }: { onClose: () => void }) {
               <h3 className="font-semibold">账号列表 · {members.length}</h3>
               <div className="space-y-2">
                 {members.map((member) => (
-                  <div
-                    key={member.id}
-                    className="flex min-h-12 items-center gap-2 rounded-lg bg-zinc-950/50 px-3 py-1 text-sm"
-                  >
-                    <span className="flex-1 truncate">{member.username}</span>
-                    <span className="text-xs text-zinc-400">
-                      {member.role === "admin" ? "管理员" : member.disabled ? "已停用" : "正常"}
-                    </span>
-                    {member.role === "member" && (
+                  <div key={member.id} className="rounded-lg bg-zinc-950/50 px-3 text-sm">
+                    <div className="flex min-h-12 items-center gap-2">
+                      <span className="flex-1 truncate">{member.username}</span>
+                      <span className="text-xs text-zinc-400">
+                        {member.role === "admin" ? "管理员" : member.disabled ? "已停用" : "正常"}
+                      </span>
                       <button
                         type="button"
                         className="action min-h-8 px-2 text-xs"
                         disabled={busy}
-                        onClick={() =>
+                        aria-expanded={editing === member.id}
+                        onClick={() => {
+                          setNotice("");
+                          setEditing(editing === member.id ? "" : member.id);
+                        }}
+                      >
+                        {editing === member.id ? "取消" : "额度"}
+                      </button>
+                      {member.role === "member" && (
+                        <button
+                          type="button"
+                          className="action min-h-8 px-2 text-xs"
+                          disabled={busy}
+                          onClick={() =>
+                            void run(async () => {
+                              const updated = await setUserDisabled(
+                                user,
+                                member.id,
+                                !member.disabled,
+                              );
+                              setMembers((list) =>
+                                list.map((item) => (item.id === updated.id ? updated : item)),
+                              );
+                            })
+                          }
+                        >
+                          {member.disabled ? "启用" : "停用"}
+                        </button>
+                      )}
+                    </div>
+                    {editing === member.id && (
+                      <QuotaEditor
+                        account={member}
+                        busy={busy}
+                        onSave={(quotas) =>
                           void run(async () => {
-                            const updated = await setUserDisabled(
-                              user,
-                              member.id,
-                              !member.disabled,
-                            );
+                            const updated = await setQuotas(user, member.id, quotas);
                             setMembers((list) =>
                               list.map((item) => (item.id === updated.id ? updated : item)),
                             );
+                            if (user.id === member.id)
+                              setUsage((prev) => prev && { ...prev, ...quotas });
+                            setEditing("");
+                            setNotice("已保存 " + member.username + " 的额度。");
                           })
                         }
-                      >
-                        {member.disabled ? "启用" : "停用"}
-                      </button>
+                      />
                     )}
                   </div>
                 ))}

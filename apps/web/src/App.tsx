@@ -111,6 +111,10 @@ export function App() {
   function closeTool() {
     setTool(null);
   }
+  function toggleAssistant() {
+    if (!user) setTool("account");
+    else setAssistantOpen((open) => !open);
+  }
   function openProject(resume: boolean) {
     closeTool();
     const path = useProjectStore.getState().selectedPath;
@@ -303,7 +307,8 @@ export function App() {
           type="button"
           className="action ml-auto hidden md:inline-flex"
           aria-pressed={assistantOpen}
-          onClick={() => setAssistantOpen((open) => !open)}
+          title={user ? undefined : "登录后使用 AI 助手"}
+          onClick={toggleAssistant}
         >
           <Sparkles size={17} className="text-emerald-400" />
           {aiBusy ? "生成中…" : aiPending ? "AI 待确认" : "AI 助手"}
@@ -362,13 +367,16 @@ export function App() {
             />
           )}
         </main>
-        <AssistantPanel
-          key={scope}
-          scope={scope}
-          open={assistantOpen}
-          onStatus={setAiStatus}
-          onClose={() => setAssistantOpen(false)}
-        />
+        {user && (
+          <AssistantPanel
+            key={scope}
+            scope={scope}
+            userId={user.id}
+            open={assistantOpen}
+            onStatus={setAiStatus}
+            onClose={() => setAssistantOpen(false)}
+          />
+        )}
       </div>
       <footer className="studio-footer studio-footer-bar">
         <Package size={15} className="text-emerald-400/80" />
@@ -381,7 +389,7 @@ export function App() {
         navigate={navigate}
         aiBusy={aiBusy}
         aiPending={aiPending}
-        onAssistant={() => setAssistantOpen(true)}
+        onAssistant={toggleAssistant}
         transfers={transfers}
         appearance={
           <button

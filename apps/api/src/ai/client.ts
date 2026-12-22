@@ -1,18 +1,26 @@
 import { createOpenAI } from "@ai-sdk/openai";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
-import { readAiConfig } from "./config.js";
+import { chargeUsage, checkBudget } from "../quotas.js";
+import type { AiConfig, ReasoningEffort } from "./config.js";
+import { BillingError } from "./pricing.js";
 
 type ResponseItem = { type?: string; call_id?: string };
 
 // AI SDK 4 omits strict:false and drops reasoning items when replaying tool calls.
 // Retain each turn's original output only for this generation, with storage disabled.
-function responsesFetch(): typeof fetch {
+function modelFetch(
+  userId: string,
+  price: (usage: unknown) => number,
+  format: AiConfig["format"],
+  effort?: ReasoningEffort,
+): typeof fetch {
   const turns = new Map<string, ResponseItem[]>();
-  return async (url, init) => {
+  function prepareResponses(init?: RequestInit) {
     const body = JSON.parse(String(init?.body)) as {
       input: ResponseItem[];
       tools?: { type: string; strict?: boolean }[];
       temperature?: number;
+      reasoning?: { effort: ReasoningEffort };
       store?: boolean;
       include?: string[];
     };
@@ -20,14 +28,28 @@ function responsesFetch(): typeof fetch {
       if (tool.type === "function") tool.strict = false;
     }
     delete body.temperature;
+    // This SDK only forwards reasoning options for model IDs it recognizes.
+    if (effort) body.reasoning = { effort };
     body.store = false;
     body.include = ["reasoning.encrypted_content"];
     body.input = body.input.flatMap((item) =>
       item.type === "function_call" && item.call_id ? (turns.get(item.call_id) ?? [item]) : [item],
     );
-    const response = await fetch(url, { ...init, body: JSON.stringify(body) });
-    if (response.ok) {
-      const { output } = (await response.clone().json()) as { output?: ResponseItem[] };
+    return { ...init, body: JSON.stringify(body) };
+  }
+  return async (url, init) => {
+    await checkBudget(userId);
+    const response = await fetch(url, format === "responses" ? prepareResponses(init) : init);
+    if (!response.ok) return response;
+    const { output, usage } = (await response.clone().json()) as {
+      output?: ResponseItem[];
+      usage?: unknown;
+    };
+    const units = price(usage);
+    await chargeUsage(userId, units).catch(() => {
+      throw new BillingError("AI 费用结算失败，已停止后续调用。");
+    });
+    if (format === "responses") {
       let reasoning: ResponseItem[] = [];
       for (const item of output ?? []) {
         if (item.type === "reasoning") reasoning.push(item);
@@ -41,17 +63,21 @@ function responsesFetch(): typeof fetch {
   };
 }
 
-export function getAiModel() {
-  const { baseURL, apiKey, model, format } = readAiConfig();
-  if (!apiKey) {
-    throw new Error("请在项目根目录的 ai.config.json 中填写 apiKey。");
-  }
-
+export function getAiModel(
+  { baseURL, apiKey, format }: AiConfig,
+  id: string,
+  userId: string,
+  price: (usage: unknown) => number,
+  effort?: ReasoningEffort,
+) {
   const endpoint = baseURL.replace(/\/+$/, "").replace(/\/(responses|chat\/completions)$/, "");
-  const options = { baseURL: endpoint, apiKey };
+  const options = { baseURL: endpoint, apiKey, fetch: modelFetch(userId, price, format, effort) };
   if (format === "responses") {
-    return createOpenAI({ ...options, fetch: responsesFetch() }).responses(model);
+    return { model: createOpenAI(options).responses(id) };
   }
 
-  return createOpenAICompatible({ name: "team-relay", ...options }).chatModel(model);
+  return {
+    model: createOpenAICompatible({ name: "team-relay", ...options }).chatModel(id),
+    providerOptions: effort ? { "openai-compatible": { reasoningEffort: effort } } : undefined,
+  };
 }

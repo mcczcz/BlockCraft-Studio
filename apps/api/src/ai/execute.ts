@@ -1,7 +1,8 @@
 import { type ValidationResult, type VirtualFileSystem, validateProject } from "@mc-studio/bedrock";
 import { type CoreMessage, InvalidToolArgumentsError, NoSuchToolError, generateText } from "ai";
 import { changedFiles, introducedIssues } from "./changes.js";
-import { getAiModel } from "./client.js";
+import type { getAiModel } from "./client.js";
+import { BillingError } from "./pricing.js";
 import { BEDROCK_SYSTEM_PROMPT, createBedrockAiTools, issueSummary } from "./tools.js";
 
 interface RequestContext {
@@ -31,12 +32,12 @@ function targetOf(args: Record<string, unknown>) {
 
 export async function executeAssistant(
   { prompt, namespace, selectedPath, history }: RequestContext,
+  generation: ReturnType<typeof getAiModel>,
   source: VirtualFileSystem,
   baseline: ValidationResult,
   signal: AbortSignal,
   notify: (event: unknown) => Promise<void>,
 ) {
-  const model = getAiModel();
   const calls: Call[] = [];
   const context = { namespace, selectedPath, validation: issueSummary(baseline) };
   const messages: CoreMessage[] = [
@@ -64,7 +65,7 @@ export async function executeAssistant(
       signal.throwIfAborted();
       remaining--;
       const step = await generateText({
-        model,
+        ...generation,
         system: BEDROCK_SYSTEM_PROMPT,
         messages,
         tools,
@@ -117,7 +118,9 @@ export async function executeAssistant(
     signal.throwIfAborted();
     if (!changedFiles(source, draft).length) throw err;
     interrupted = true;
-    reply = "执行中断，任务可能尚未完成。已保留成功生成的部分草稿，请检查后再继续。";
+    reply = err instanceof BillingError
+      ? err.message + "已保留本轮生成的部分草稿。"
+      : "执行中断，任务可能尚未完成。已保留成功生成的部分草稿，请检查后再继续。";
   }
   signal.throwIfAborted();
   const paths = changedFiles(source, draft);
@@ -158,9 +161,9 @@ export async function executeAssistant(
         added = candidateIssues;
         disposition = `已在草稿中修正 ${errors.length - remainingErrors} 个新增错误。`;
       }
-    } catch {
+    } catch (err) {
       signal.throwIfAborted();
-      disposition = "自动修正中断，已保留初版草稿。";
+      disposition = (err instanceof BillingError ? err.message : "") + "自动修正中断，已保留初版草稿。";
     }
     await report({ name: "verify_correction", target: disposition });
     reply += `\n\n${disposition}`;

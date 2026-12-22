@@ -5,7 +5,15 @@ export interface CloudUser {
   username: string;
   role: "admin" | "member";
 }
-export type Account = CloudUser & { disabled: boolean };
+export interface Quotas {
+  storageMiB: number;
+  aiDaily: number;
+  aiBudgetCents: number;
+  aiPerMinute: number;
+  aiConcurrent: number;
+}
+export type Usage = Quotas & { usedBytes: number; aiUsed: number; aiSpentUsd: number };
+export type Account = CloudUser & Quotas & { disabled: boolean };
 
 export class CloudError extends Error {
   constructor(
@@ -45,6 +53,9 @@ export const login = async (username: string, password: string) =>
     .user;
 export const logout = (user: CloudUser) => request("/auth/logout", user, "POST");
 export const listUsers = (user: CloudUser) => request<Account[]>("/admin/users", user);
+export const getUsage = (user: CloudUser) => request<Usage>("/usage", user);
+export const setQuotas = (user: CloudUser, id: string, quotas: Quotas) =>
+  request<Account>("/admin/users/" + id + "/quotas", user, "PUT", quotas);
 export const createUser = (user: CloudUser, username: string, password: string) =>
   request<Account>("/admin/users", user, "POST", { username, password });
 export const setUserDisabled = (user: CloudUser, id: string, disabled: boolean) =>

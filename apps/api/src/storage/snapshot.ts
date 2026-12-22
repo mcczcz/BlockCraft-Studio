@@ -6,6 +6,23 @@ type StoredBinary = { kind: "binary"; key: string };
 type StoredText = { kind: "text"; content: string };
 export type StoredSnapshot = { version: 1; files: Record<string, StoredText | StoredBinary> };
 
+export async function projectBytes(
+  name: string,
+  namespace: string,
+  selectedPath: string | null,
+  snapshot: VfsSnapshot | StoredSnapshot,
+) {
+  let size =
+    Buffer.byteLength(name) + Buffer.byteLength(namespace) + Buffer.byteLength(selectedPath ?? "");
+  for (const [path, file] of Object.entries(snapshot.files)) {
+    size += Buffer.byteLength(path);
+    if (file.kind === "text") size += Buffer.byteLength(file.content);
+    else if ("base64" in file) size += Buffer.byteLength(file.base64, "base64");
+    else size += await assetStorage.size(file.key);
+  }
+  return size;
+}
+
 export async function persistSnapshot(
   ownerId: string,
   projectId: string,

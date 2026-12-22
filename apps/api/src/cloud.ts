@@ -15,7 +15,8 @@ import {
 } from "./auth.js";
 import { getDb } from "./db/index.js";
 import { projects, sessions, users } from "./db/schema.js";
-import { cleanAssets, hydrateSnapshot, persistSnapshot } from "./storage/snapshot.js";
+import { accountUsage, quotaFields, quotaSchema, storageUsage } from "./quotas.js";
+import { cleanAssets, hydrateSnapshot, persistSnapshot, projectBytes } from "./storage/snapshot.js";
 
 const summary = {
   id: projects.id,
@@ -24,7 +25,7 @@ const summary = {
   updatedAt: projects.updatedAt,
   revision: projects.revision,
 };
-const account = { ...publicFields, disabled: users.disabled };
+const account = { ...publicFields, disabled: users.disabled, ...quotaFields };
 const uuid = z.string().uuid();
 const loginAttempts = new Map<string, number>();
 
@@ -100,6 +101,17 @@ export function cloudRoutes(snapshotSchema: z.ZodType<VfsSnapshot>) {
     await next();
   });
   api.use("/admin/*", bodyLimit({ maxSize: 4096 }));
+  api.put("/admin/users/:id/quotas", async (c) => {
+    const id = c.req.param("id");
+    const input = quotaSchema.safeParse(await c.req.json());
+    if (!uuid.safeParse(id).success || !input.success) {
+      return c.json({ error: "云端空间至少 1 MiB，AI 限额不能为负数，美元预算最多两位小数。" }, 400);
+    }
+    const [updated] = await getDb().update(users).set(input.data)
+      .where(eq(users.id, id)).returning(account);
+    if (!updated) return c.json({ error: "找不到该账号。" }, 404);
+    return c.json(updated);
+  });
   api.get("/admin/users", async (c) =>
     c.json(await getDb().select(account).from(users).orderBy(desc(users.createdAt))),
   );
@@ -135,6 +147,8 @@ export function cloudRoutes(snapshotSchema: z.ZodType<VfsSnapshot>) {
     if (!updated) return c.json({ error: "找不到普通账号。" }, 404);
     return c.json(updated);
   });
+
+  api.get("/usage", async (c) => c.json(await accountUsage(c.var.user.id)));
 
   api.get("/projects", async (c) => {
     const rows = await getDb()
@@ -179,27 +193,31 @@ export function cloudRoutes(snapshotSchema: z.ZodType<VfsSnapshot>) {
       if (!uuid.safeParse(id).success || !input.success)
         return c.json({ error: "项目数据格式错误。" }, 400);
       const { projectName, namespace, selectedPath, snapshot, revision } = input.data;
+      const storageBytes = await projectBytes(projectName, namespace, selectedPath, snapshot);
       const owned = and(eq(projects.id, id), eq(projects.ownerId, ownerId));
       const created: string[] = [];
       const obsolete: string[] = [];
       const saved = await getDb().transaction(async (tx) => {
+        const { usedBytes, storageMiB } = await storageUsage(tx, ownerId);
         const [old] = await tx.select().from(projects).where(owned).for("update");
         if ((old?.revision ?? null) !== revision) return null;
+        const growth = storageBytes - (old?.storageBytes ?? 0);
+        if (growth > 0 && usedBytes + growth > storageMiB * 1024 * 1024) {
+          return { error: `云端空间不足（配额 ${storageMiB} MiB）。请缩减项目或联系管理员增加额度。` };
+        }
         const stored = await persistSnapshot(
           ownerId,
           id,
           snapshot,
           old?.vfsSnapshot,
           created,
-        ).catch(async (error) => {
-          await cleanAssets(created);
-          throw error;
-        });
+        );
         const values = {
           name: projectName,
           namespace,
           selectedPath,
           vfsSnapshot: stored,
+          storageBytes,
           targetVersion: TARGET_BEDROCK_VERSION,
           revision: randomUUID(),
           updatedAt: new Date(),
@@ -217,11 +235,15 @@ export function cloudRoutes(snapshotSchema: z.ZodType<VfsSnapshot>) {
         }
         const [row] = await tx.update(projects).set(values).where(owned).returning(summary);
         return row;
+      }).catch(async (error) => {
+        await cleanAssets(created);
+        throw error;
       });
       if (!saved) {
         await cleanAssets(created);
         return c.json({ error: "云端已有更新，请另存副本以保留当前修改。" }, 409);
       }
+      if ("error" in saved) return c.json(saved, 413);
       await cleanAssets(obsolete);
       return c.json({ ...saved, updatedAt: saved.updatedAt.getTime() });
     },

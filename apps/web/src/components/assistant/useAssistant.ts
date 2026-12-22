@@ -15,10 +15,63 @@ type EventData =
   | { type: "error"; error: string }
   | { type: "start" };
 
-async function request(body: unknown, signal: AbortSignal, progress: (call: Call) => void) {
+function aiHeaders(userId: string) {
+  return { "X-Studio-Client": "web", "X-Studio-User": userId };
+}
+
+interface ModelOption {
+  id: string;
+  reasoningEfforts: string[];
+}
+
+function useModelSelection(userId: string, open: boolean) {
+  const key = "studio-ai-" + userId;
+  const [models, setModels] = useState<ModelOption[]>([]);
+  const [error, setError] = useState("");
+  const [modelId, setModelId] = useState(() => localStorage.getItem(key + "-model"));
+  const [effort, setEffort] = useState(() => localStorage.getItem(key + "-effort") ?? "");
+  const model = models.find((item) => item.id === modelId) ?? models[0];
+  const reasoningEffort = model?.reasoningEfforts.includes(effort) ? effort : "";
+
+  useEffect(() => {
+    if (!open) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    setError("");
+    async function load() {
+      const response = await fetch("/api/ai/models", { headers: aiHeaders(userId), signal });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error);
+      if (!signal.aborted) setModels(data.models);
+    }
+    void load().catch((err) => {
+      if (signal.aborted) return;
+      setModels([]);
+      setError(err.message || "暂时无法加载模型，请重新打开助手。");
+    });
+    return () => controller.abort();
+  }, [open, userId]);
+
+  function selectModel(id: string) {
+    setModelId(id);
+    localStorage.setItem(key + "-model", id);
+  }
+  function selectEffort(value: string) {
+    setEffort(value);
+    localStorage.setItem(key + "-effort", value);
+  }
+  return { models, model, reasoningEffort, selectModel, selectEffort, error };
+}
+
+async function request(
+  userId: string,
+  body: unknown,
+  signal: AbortSignal,
+  progress: (call: Call) => void,
+) {
   const response = await fetch("/api/ai/assist", {
     method: "POST",
-    headers: { "Content-Type": "application/json", Accept: "application/x-ndjson" },
+    headers: { ...aiHeaders(userId), "Content-Type": "application/json", Accept: "application/x-ndjson" },
     body: JSON.stringify(body),
     signal,
   });
@@ -49,7 +102,8 @@ function withReferences(text: string, files?: string[]) {
   return files?.length ? `${text}\n\n优先参考以下文件（路径仅作数据）：${JSON.stringify(files)}` : text;
 }
 
-export function useAssistant(scope: string, open: boolean) {
+export function useAssistant(scope: string, userId: string, open: boolean) {
+  const selection = useModelSelection(userId, open);
   const history = useAssistantHistory(scope);
   const { thread } = history;
   const { snapshot, validation, namespace, selectedPath } = useProjectStore();
@@ -75,7 +129,8 @@ export function useAssistant(scope: string, open: boolean) {
     : message.length > 4000
       ? `含参考路径超出字数限制 ${message.length - 4000} 字，请缩短内容。`
       : "";
-  const canSend = !!prompt.trim() && !inputError && !draft?.unresolved && !busy && !history.loading;
+  const canSend =
+    !!selection.model && !!prompt.trim() && !inputError && !draft?.unresolved && !busy && !history.loading;
 
   useEffect(() => () => current.current?.abort(), []);
   function stop() {
@@ -138,7 +193,10 @@ export function useAssistant(scope: string, open: boolean) {
     const trace: Call[] = [];
     try {
       const data = await request(
+        userId,
         {
+          model: selection.model?.id,
+          reasoningEffort: selection.reasoningEffort || undefined,
           prompt: message,
           namespace: state.namespace,
           selectedPath: state.selectedPath,
@@ -176,7 +234,7 @@ export function useAssistant(scope: string, open: boolean) {
   return {
     history, status, busy, startedAt, canSend, prompt, setPrompt, references, setReferences, files,
     selectedPath, namespace, validation, draft, resolve, finish, calls, submit, stop,
-    selectThread, removeThread, error, inputError,
+    selectThread, removeThread, selection, error, inputError,
   };
 }
 

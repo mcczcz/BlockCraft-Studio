@@ -178,10 +178,53 @@ function Messages({ assistant: a }: { assistant: Assistant }) {
   );
 }
 
+const effortLabels: Record<string, string> = {
+  low: "低",
+  medium: "中",
+  high: "高",
+  xhigh: "极高",
+};
+
+function ModelPicker({ assistant: a }: { assistant: Assistant }) {
+  const { model, models, reasoningEffort, selectModel, selectEffort, error } = a.selection;
+  if (error) return <p role="alert" className="text-xs text-red-300">{error}</p>;
+  if (!model) return <p className="text-xs text-zinc-400">正在加载模型…</p>;
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)_7rem] gap-2 text-xs text-zinc-400">
+      <label className="grid min-w-0 gap-1">
+        AI 模型
+        <select
+          className="control w-full min-h-8 px-2 py-1 text-xs"
+          value={model.id}
+          disabled={a.busy}
+          onChange={(event) => selectModel(event.target.value)}
+        >
+          {models.map(({ id }) => <option key={id} value={id}>{id}</option>)}
+        </select>
+      </label>
+      <label className="grid min-w-0 gap-1">
+        思考等级
+        <select
+          className="control w-full min-h-8 px-2 py-1 text-xs"
+          value={reasoningEffort}
+          disabled={a.busy || !model.reasoningEfforts.length}
+          onChange={(event) => selectEffort(event.target.value)}
+        >
+          <option value="">模型默认</option>
+          {model.reasoningEfforts.map((effort) => (
+            <option key={effort} value={effort}>{effortLabels[effort]}</option>
+          ))}
+        </select>
+      </label>
+    </div>
+  );
+}
+
 function Composer({ assistant: a }: { assistant: Assistant }) {
   return (
     <div className="shrink-0 space-y-2 border-t border-ink/10 px-3 pt-1 pb-3">
       <ReferencePicker assistant={a} />
+      <ModelPicker assistant={a} />
       {(a.error || a.inputError) && (
         <p role="alert" className="max-h-20 overflow-auto break-all text-xs text-red-300">
           {a.error || a.inputError}
@@ -275,14 +318,15 @@ function subscribeScreen(onChange: () => void) {
 
 interface Props {
   scope: string;
+  userId: string;
   open: boolean;
   onStatus: (status: AssistantStatus) => void;
   onClose: () => void;
 }
 
-export function AssistantPanel({ scope, open, onStatus, onClose }: Props) {
+export function AssistantPanel({ scope, userId, open, onStatus, onClose }: Props) {
   // Keep requests and unsent input alive when the panel is hidden or the layout changes.
-  const assistant = useAssistant(scope, open);
+  const assistant = useAssistant(scope, userId, open);
   const docked = useSyncExternalStore(subscribeScreen, () => wideScreen.matches);
   useEffect(() => onStatus(assistant.status), [onStatus, assistant.status]);
   if (!open) return null;

@@ -1,10 +1,11 @@
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { env } from "../env.js";
 
 export interface AssetStorage {
   put(key: string, data: Uint8Array): Promise<void>;
   get(key: string): Promise<Uint8Array | null>;
+  size(key: string): Promise<number>;
   delete(key: string): Promise<void>;
 }
 
@@ -23,6 +24,10 @@ function resolveSafePath(rootDir: string, key: string): string {
 
 export class LocalDiskStorage implements AssetStorage {
   constructor(private readonly rootDir: string = env.ASSETS_DIR) {}
+
+  async size(key: string) {
+    return (await stat(resolveSafePath(this.rootDir, key))).size;
+  }
 
   async put(key: string, data: Uint8Array): Promise<void> {
     const filePath = resolveSafePath(this.rootDir, key);
