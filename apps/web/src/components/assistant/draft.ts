@@ -26,6 +26,27 @@ export function draftChanges(base: VfsSnapshot, result: VfsSnapshot): DraftChang
   }));
 }
 
+type ValidationIssue = ValidationResult["issues"][number];
+
+function issueKey({ severity, code, path, pointer, message }: ValidationIssue) {
+  return JSON.stringify([severity, code, path, pointer, message]);
+}
+
+function unmatchedIssues(issues: ValidationIssue[], baseline: ValidationIssue[]) {
+  const counts = new Map<string, number>();
+  for (const issue of baseline) {
+    const key = issueKey(issue);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return issues.filter((issue) => {
+    const key = issueKey(issue);
+    const remaining = counts.get(key) ?? 0;
+    if (!remaining) return true;
+    counts.set(key, remaining - 1);
+    return false;
+  });
+}
+
 export function previewDraft(
   changes: DraftChange[],
   base: VfsSnapshot,
@@ -55,12 +76,17 @@ export function previewDraft(
   const after = paths.length
     ? validateProject(VirtualFileSystem.fromSnapshot(result), namespace)
     : before;
+  const added = after === before ? [] : unmatchedIssues(after.issues, before.issues);
+  const fixed = after === before ? [] : unmatchedIssues(before.issues, after.issues);
   return {
     base,
     result,
     paths,
     before,
     after,
+    addedErrors: added.filter((issue) => issue.severity === "error"),
+    addedWarnings: added.filter((issue) => issue.severity === "warning"),
+    fixedErrors: fixed.filter((issue) => issue.severity === "error"),
     conflicts,
     unresolved: conflicts.filter((conflict) => conflict.useDraft === undefined).length,
   };

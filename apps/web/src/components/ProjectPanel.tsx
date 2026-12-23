@@ -128,7 +128,7 @@ export function ProjectPanel({ initial, onClose, onOpen, onHistory }: Props) {
             <h3 className="font-semibold">{user ? "个人云端" : "最近项目"}</h3>
             <p className="mt-1 mb-3 text-xs leading-relaxed text-zinc-400">
               {user
-                ? "新建、导入和编辑的项目会自动保存到当前账号。"
+                ? "修改会自动保存到云端。需要保留可恢复的版本时，请在「历史版本」中创建版本。"
                 : "项目自动保存在此浏览器中。清除网站数据会移除本地项目，请定期导出备份。"}
             </p>
             {user && (

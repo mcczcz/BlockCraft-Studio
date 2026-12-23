@@ -2,7 +2,6 @@ import {
   TARGET_BEDROCK_VERSION,
   completeSinglePack,
   importMcaddon,
-  isItemFilePath,
   readProjectSettings,
 } from "@mc-studio/bedrock";
 import {
@@ -30,13 +29,25 @@ import { ProjectPanel } from "./components/ProjectPanel.js";
 import { AccountPanel } from "./components/AccountPanel.js";
 import { MobileNavigation, Sidebar } from "./components/WorkspaceNavigation.js";
 import { flushProject, saveConflictCopy, useProjectStore } from "./store/projectStore.js";
+import { readLocation, rememberLocation } from "./store/editorLocation.js";
 import { toggleTheme, useTheme } from "./theme.js";
 import { type Section, type WorkspaceId, modules } from "./workspace.js";
 
 type Tool = "validation" | "projects" | "new" | "account" | "export" | "history";
 
-export function App() {
+export function App({ localOnly }: { localOnly: boolean }) {
+  const [offline, setOffline] = useState(!navigator.onLine);
+  useEffect(() => {
+    const update = () => setOffline(!navigator.onLine);
+    window.addEventListener("offline", update);
+    window.addEventListener("online", update);
+    return () => {
+      window.removeEventListener("offline", update);
+      window.removeEventListener("online", update);
+    };
+  }, []);
   const {
+    selectedPath,
     projectName,
     namespace,
     snapshot,
@@ -101,6 +112,14 @@ export function App() {
     section: "list",
   });
   const active = modules.find((entry) => entry.id === page.id);
+  useEffect(() => {
+    if (
+      selectedPath && active && active.id !== "references" && active.matches(selectedPath) &&
+      (page.section === "edit" || page.section === "code")
+    ) {
+      rememberLocation({ user, projectId }, selectedPath, page);
+    }
+  }, [user, projectId, selectedPath, active, page]);
   const paths = useMemo(() => {
     const all = Object.keys(snapshot.files).sort();
     return active ? all.filter(active.matches) : all;
@@ -117,16 +136,17 @@ export function App() {
   }
   function openProject(resume: boolean) {
     closeTool();
-    const path = useProjectStore.getState().selectedPath;
-    const definition =
-      path &&
-      modules.find(
-        (entry) => (entry.id === "blocks" || entry.id === "loot_tables") && entry.matches(path),
-      );
-    if (!resume || !path) navigate("overview");
-    else if (definition) navigate(definition.id, "edit");
-    else if (isItemFilePath(path)) navigate("items", "edit");
-    else navigate(String(path).startsWith("RP/") ? "resources" : "files", "edit");
+    const state = useProjectStore.getState();
+    const path = state.selectedPath;
+    if (!resume || !path || !Object.hasOwn(state.snapshot.files, path)) return navigate("overview");
+    const location = readLocation(state);
+    const last = location?.path === path ? location.page : undefined;
+    const editor = modules.find((m) => m.id === last?.id && m.id !== "references" && m.matches(path));
+    if (editor && (last?.section === "edit" || last?.section === "code")) {
+      return navigate(editor.id, last.section);
+    }
+    const fallback = modules.find((m) => m.id !== "references" && m.matches(path));
+    navigate(fallback?.id ?? "files", "edit");
   }
   function handleExport() {
     const bytes = exportArchive();
@@ -316,6 +336,26 @@ export function App() {
         <div className="hidden items-center gap-2 md:flex">{transfers(closeTool)}</div>
         <div className="ml-auto shrink-0 md:hidden">{validationButton}</div>
       </header>
+      {(localOnly || offline) && (
+        <div role="status" className="flex items-center justify-center gap-2 bg-amber-400/10 px-3 py-1 text-xs text-amber-300">
+          {localOnly ? (
+            <>
+              <span>本机模式：仅显示此浏览器的项目，修改不会同步到云端。</span>
+              <button
+                type="button"
+                className="action shrink-0 text-xs"
+                onClick={() => void flushProject().then(() => window.location.reload()).catch(() => {})}
+              >
+                重试连接
+              </button>
+            </>
+          ) : user ? (
+            "网络已断开，请保留当前页面，恢复连接后确认云端保存状态。"
+          ) : (
+            "网络已断开，游客项目仍可保存在本机。"
+          )}
+        </div>
+      )}
       {saveStatus === "error" && (
         <div
           role="alert"

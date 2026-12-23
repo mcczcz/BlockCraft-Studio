@@ -164,13 +164,19 @@ function Messages({ assistant: a }: { assistant: Assistant }) {
           >
             放弃草稿
           </button>
+          {!!a.draft.addedErrors.length && (
+            <span className="text-xs font-semibold text-red-300">
+              新增 {a.draft.addedErrors.length} 个错误
+            </span>
+          )}
           <button
             type="button"
             className="action primary px-2 text-xs"
             disabled={!!a.draft.unresolved || a.busy}
             onClick={() => a.finish(true)}
           >
-            <Check size={15} />{a.draft.paths.length ? "确认应用" : "结束草稿"}
+            <Check size={15} />
+            {a.draft.addedErrors.length ? "仍然应用" : a.draft.paths.length ? "确认应用" : "结束草稿"}
           </button>
         </div>
       )}
@@ -263,6 +269,10 @@ function Composer({ assistant: a }: { assistant: Assistant }) {
           </button>
         )}
       </form>
+      <p className="text-xs text-zinc-400">
+        将发送给 AI：{a.draft ? "完整项目快照（含当前草稿）" : "完整项目快照"}。
+        已选 {a.references.length} 个参考文件，仅用于标记重点。
+      </p>
     </div>
   );
 }

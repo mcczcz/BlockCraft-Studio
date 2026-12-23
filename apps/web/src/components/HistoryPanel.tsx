@@ -11,7 +11,7 @@ export function HistoryPanel({
   onClose,
   onRestore,
 }: { onClose: () => void; onRestore: () => void }) {
-  const { user, projectId, projectName, namespace, snapshot, restoreVersion, historyError } =
+  const { user, projectId, projectName, namespace, snapshot, restoreVersion, historyError, saveStatus, conflict } =
     useProjectStore();
   const [keys, setKeys] = useState<HistoryKey[]>();
   const [commits, setCommits] = useState<CloudCommit[]>();
@@ -21,6 +21,7 @@ export function HistoryPanel({
   const [confirm, setConfirm] = useState(false);
   const [message, setMessage] = useState("");
   const [commitBusy, setCommitBusy] = useState(false);
+  const [commitError, setCommitError] = useState("");
   const paths = useMemo(
     () => (version ? changedPaths(snapshot, version.snapshot) : []),
     [snapshot, version],
@@ -30,7 +31,11 @@ export function HistoryPanel({
   useEffect(() => {
     let active = true;
     (user ? listCloudCommits(user, projectId) : listVersions({ user, projectId })).then(
-      (list) => user ? setCommits(list as CloudCommit[]) : setKeys(list as HistoryKey[]),
+      (list) => {
+        if (!active) return;
+        if (user) setCommits(list as CloudCommit[]);
+        else setKeys(list as HistoryKey[]);
+      },
       () => { if (active) setFailed(true); },
     );
     return () => {
@@ -61,18 +66,69 @@ export function HistoryPanel({
         <div>
           <h3 className="break-all font-semibold">{projectName}</h3>
           <p className="mt-1 text-xs leading-relaxed text-zinc-400">
-            {user ? "云端提交会保留项目的版本记录，可用于对比和恢复。" : `当前浏览器为此项目保留最近 ${historyLimit} 个编辑前的版本。清除网站数据会删除历史记录。`}
+            {user
+              ? "自动保存只更新云端项目。填写说明并创建版本后，才能在这里对比和恢复。"
+              : `当前浏览器为此项目自动保留最近 ${historyLimit} 个编辑前的版本。清除网站数据会删除历史记录。`}
           </p>
         </div>
-        {user && <div className="flex gap-2">
-          <input className="control min-w-0 flex-1" value={message} onChange={(e) => setMessage(e.target.value)} placeholder="提交说明，例如：完成红宝石剑" />
-          <button type="button" className="action primary" disabled={commitBusy || !message.trim()} onClick={() => void (async () => {
-            setCommitBusy(true);
-            try { await commitCloudVersion(message.trim()); setMessage(""); setCommits(await listCloudCommits(user, projectId)); }
-            catch (err) { setFailed(true); }
-            finally { setCommitBusy(false); }
-          })()}><GitCommit size={16} />提交</button>
-        </div>}
+        {user && (
+          <div className="space-y-2">
+            <p role="status" className="text-xs text-zinc-300">
+              {saveStatus === "saved" ? "已保存到云端" : saveStatus === "pending" ? "正在保存…" : "云端保存失败"}
+              {commits?.[0] && (
+                <> · 最近版本：{new Date(commits[0].createdAt).toLocaleString("zh-CN")} · {commits[0].message}</>
+              )}
+            </p>
+            {index === 0 && version && !failed && (
+              <p className="text-xs text-zinc-400">
+                {paths.length || metadataChanged
+                  ? `与最近版本相比，${paths.length} 个文件有变化${metadataChanged ? "，项目设置也有变化" : ""}。`
+                  : "当前项目与最近版本一致。"}
+              </p>
+            )}
+            <div className="flex gap-2">
+              <input
+                className="control min-w-0 flex-1"
+                aria-label="版本说明"
+                value={message}
+                disabled={commitBusy}
+                onChange={(e) => setMessage(e.target.value)}
+                placeholder="版本说明，例如：完成红宝石剑"
+              />
+              <button
+                type="button"
+                className="action primary"
+                disabled={commitBusy || !message.trim() || conflict || !commits}
+                onClick={async () => {
+                  setCommitBusy(true);
+                  setCommitError("");
+                  try {
+                    await commitCloudVersion(message.trim());
+                    setMessage("");
+                    setVersion(undefined);
+                    setConfirm(false);
+                    setFailed(false);
+                    setIndex(0);
+                    try {
+                      setCommits(await listCloudCommits(user, projectId));
+                    } catch {
+                      setCommitError("版本已创建，列表刷新失败。请重新打开历史版本。");
+                      setFailed(true);
+                    }
+                  } catch (err) {
+                    setCommitError(err instanceof Error ? err.message : "版本创建失败，请重试。");
+                  } finally {
+                    setCommitBusy(false);
+                  }
+                }}
+              >
+                <GitCommit size={16} />{commitBusy ? "创建中…" : "创建版本"}
+              </button>
+            </div>
+            {conflict && <p role="alert">请先关闭此面板，解决云端保存冲突。</p>}
+            {commitError && <p role="alert" className="text-sm text-red-300">{commitError}</p>}
+          </div>
+        )}
         {historyError && (
           <p role="alert" className="text-amber-300">
             最近的历史版本保存失败，请检查浏览器存储空间。
@@ -84,6 +140,7 @@ export function HistoryPanel({
             <select
               className="control w-full"
               value={index}
+              disabled={commitBusy}
               onChange={(event) => {
                 setIndex(Number(event.target.value));
                 setVersion(undefined);
@@ -107,7 +164,7 @@ export function HistoryPanel({
           </p>
         ) : (user ? commits?.length === 0 : keys?.length === 0) ? (
           <p className="rounded-xl border border-dashed border-ink/12 p-8 text-center text-zinc-400">
-            还没有历史版本。编辑项目后会自动记录。
+            {user ? "还没有云端版本。填写版本说明，创建第一个可恢复的版本。" : "还没有本机历史版本。编辑项目后会自动记录。"}
           </p>
         ) : !version ? (
           <p className="text-zinc-400">正在读取历史版本…</p>
@@ -122,7 +179,7 @@ export function HistoryPanel({
           </>
         )}
       </div>
-      {version && (metadataChanged || !!paths.length) && (
+      {!failed && !commitBusy && version && (metadataChanged || !!paths.length) && (
         <div className="shrink-0 border-t border-ink/8 p-4">
           {confirm && (
             <p role="alert" className="mb-3 text-amber-200">

@@ -27,6 +27,7 @@ import {
 } from "@mc-studio/bedrock";
 import { create } from "zustand";
 import { saveVersion } from "./history.js";
+import { rememberLocation, savedPath } from "./editorLocation.js";
 import {
   type CloudUser,
   CloudError,
@@ -152,6 +153,7 @@ export const useProjectStore = create<ProjectState>((set, get) => {
     cloudBase = revision ? project.snapshot : undefined;
     set({
       ...restore(capture(project)),
+      selectedPath: savedPath({ projectId, user: get().user }, project),
       focusRange: undefined,
       projectId,
       revision,
@@ -318,7 +320,9 @@ export const useProjectStore = create<ProjectState>((set, get) => {
       });
     },
     restoreVersion(project) {
-      const { projectName, namespace, selectedPath, snapshot } = project;
+      const { projectName, namespace, snapshot } = project;
+      const path = get().selectedPath;
+      const selectedPath = path && Object.hasOwn(snapshot.files, path) ? path : null;
       commit(VirtualFileSystem.fromSnapshot(snapshot), { projectName, namespace, selectedPath });
     },
     exportArchive() {
@@ -331,13 +335,18 @@ export const useProjectStore = create<ProjectState>((set, get) => {
 let pending: Promise<void> | undefined;
 let timer: number | undefined;
 let cloudBase: VfsSnapshot | undefined;
-export async function flushProject(): Promise<void> {
+export function flushProject() {
+  return writeProject();
+}
+
+async function writeProject(commitMessage?: string): Promise<void> {
   window.clearTimeout(timer);
   while (pending) await pending;
   const state = useProjectStore.getState();
-  if (state.saveStatus === "saved") return;
+  if (commitMessage && !state.user) throw new Error("登录后才能创建云端版本。");
+  if (!commitMessage && state.saveStatus === "saved") return;
   const write = state.user
-    ? saveCloudProject(state.user, state.projectId, capture(state), state.revision, cloudBase)
+    ? saveCloudProject(state.user, state.projectId, capture(state), state.revision, cloudBase, commitMessage)
     : saveProject(state.projectId, capture(state));
   pending = write
     .then((summary) => {
@@ -346,10 +355,7 @@ export async function flushProject(): Promise<void> {
         revision: "revision" in summary ? String(summary.revision) : null,
         saveError: "",
         conflict: false,
-        saveStatus:
-          current.snapshot === state.snapshot && current.selectedPath === state.selectedPath
-            ? "saved"
-            : "pending",
+        saveStatus: current.snapshot === state.snapshot ? "saved" : "pending",
       }));
       if (state.user) cloudBase = state.snapshot;
     })
@@ -387,29 +393,12 @@ export async function saveConflictCopy() {
   await flushProject();
 }
 
-export async function commitCloudVersion(message: string) {
-  await flushProject();
-  const state = useProjectStore.getState();
-  if (!state.user) throw new Error("登录后才能创建云端提交。");
-  const summary = await saveCloudProject(
-    state.user,
-    state.projectId,
-    capture(state),
-    state.revision,
-    cloudBase,
-    message,
-  );
-  cloudBase = state.snapshot;
-  useProjectStore.setState({
-    recent: [summary, ...state.recent.filter((item) => item.id !== summary.id)],
-    revision: summary.revision,
-    saveStatus: "saved",
-    saveError: "",
-  });
+export function commitCloudVersion(message: string) {
+  return writeProject(message);
 }
 
-export async function initializeProjects() {
-  const user = await currentUser().catch(() => null);
+export async function initializeProjects(localOnly = false) {
+  const user = localOnly ? null : await currentUser();
   useProjectStore.setState({ user });
   try {
     const recent = user ? await listCloudProjects(user) : await listRecentProjects();
@@ -421,6 +410,7 @@ export async function initializeProjects() {
       useProjectStore.setState({
         ...restore(capture(project)),
         projectId: latest.id,
+        selectedPath: savedPath({ projectId: latest.id, user }, project),
         saveStatus: "saved",
         revision: "revision" in project ? String(project.revision) : null,
       });
@@ -437,7 +427,11 @@ export async function initializeProjects() {
     if (useProjectStore.getState().saveStatus === "saved") window.location.reload();
   });
   useProjectStore.subscribe((current, previous) => {
+    if (current.projectId !== previous.projectId || current.selectedPath !== previous.selectedPath) {
+      rememberLocation(current, current.selectedPath);
+    }
     if (
+      !user &&
       current.projectId === previous.projectId &&
       current.snapshot !== previous.snapshot &&
       current.past !== previous.past
@@ -450,8 +444,7 @@ export async function initializeProjects() {
         () => useProjectStore.setState({ historyError: true }),
       );
     }
-    if (current.snapshot === previous.snapshot && current.selectedPath === previous.selectedPath)
-      return;
+    if (current.snapshot === previous.snapshot) return;
     if (current.projectId !== previous.projectId && current.saveStatus === "saved") return;
     if (current.conflict) return;
     useProjectStore.setState({ saveStatus: "pending" });

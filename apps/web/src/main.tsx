@@ -11,26 +11,39 @@ if (!rootEl) {
 }
 
 const root = createRoot(rootEl);
-void initializeProjects()
-  .then(() =>
+async function start(localOnly = false) {
+  root.render(
+    <div role="status" className="studio items-center justify-center text-zinc-400">
+      {localOnly ? "正在打开本机项目…" : "正在确认登录状态并加载项目…"}
+    </div>,
+  );
+  try {
+    await initializeProjects(localOnly);
     root.render(
       <StrictMode>
-        <App />
+        <App localOnly={localOnly} />
       </StrictMode>,
-    ),
-  )
-  .catch((error) => {
+    );
+  } catch (error) {
     const user = useProjectStore.getState().user;
     root.render(
       <div className="studio items-center justify-center p-5">
         <div className="surface max-w-sm space-y-4">
-          <h1 className="text-lg font-semibold">无法打开云端项目</h1>
+          <h1 className="text-lg font-semibold">
+            {user ? "无法打开云端项目" : "暂时无法确认登录状态"}
+          </h1>
           <p role="alert" className="text-zinc-300">
             {error instanceof Error ? error.message : "请检查网络后重试。"}
           </p>
           <button type="button" className="action primary" onClick={() => window.location.reload()}>
-            重试
+            重试连接
           </button>
+          <button type="button" className="action" onClick={() => void start(true)}>
+            使用本机项目
+          </button>
+          <p className="text-xs leading-relaxed text-zinc-400">
+            本机模式只打开此浏览器中的项目，不会退出账号或同步云端项目。
+          </p>
           {user && (
             <button
               type="button"
@@ -47,4 +60,7 @@ void initializeProjects()
         </div>
       </div>,
     );
-  });
+  }
+}
+
+void start();

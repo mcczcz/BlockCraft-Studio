@@ -9,7 +9,22 @@ export function summary(v: ValidationResult) {
   return `${errors} 错误 · ${v.issues.length - errors} 警告`;
 }
 
+function IssueList({ issues }: { issues: ValidationResult["issues"] }) {
+  return (
+    <div className="max-h-40 space-y-2 overflow-y-auto py-2">
+      {issues.map((issue, i) => (
+        <p key={i} className={issue.severity === "error" ? "text-red-300" : "text-amber-300"}>
+          <code>{issue.path} {issue.pointer}</code>
+          <br />
+          {issue.message}
+        </p>
+      ))}
+    </div>
+  );
+}
+
 export function Preview({ assistant: a, draft }: { assistant: Assistant; draft: DraftPreview }) {
+  const addedIssues = [...draft.addedErrors, ...draft.addedWarnings];
   const conflicts = new Set(draft.conflicts.map((c) => c.path));
   const paths = draft.paths.filter((path) => !conflicts.has(path));
   const images = paths.filter((path) => path.endsWith(".png"));
@@ -77,18 +92,17 @@ export function Preview({ assistant: a, draft }: { assistant: Assistant; draft: 
           {summary(draft.after)}
         </span>
       </p>
+      <div className="text-xs">
+        <p className="text-zinc-400">
+          本次新增 {draft.addedErrors.length} 个错误、{draft.addedWarnings.length} 个警告
+          ，已修复 {draft.fixedErrors.length} 个错误。
+        </p>
+        {!!addedIssues.length && <IssueList issues={addedIssues} />}
+      </div>
       {!!draft.after.issues.length && (
         <details className="text-xs">
-          <summary className="cursor-pointer">查看合并后的问题</summary>
-          <div className="max-h-40 space-y-2 overflow-y-auto py-2">
-            {draft.after.issues.map((issue, i) => (
-              <p key={i} className={issue.severity === "error" ? "text-red-300" : "text-amber-300"}>
-                <code>{issue.path} {issue.pointer}</code>
-                <br />
-                {issue.message}
-              </p>
-            ))}
-          </div>
+          <summary className="cursor-pointer">查看合并后的全部问题</summary>
+          <IssueList issues={draft.after.issues} />
         </details>
       )}
     </section>

@@ -97,7 +97,7 @@ export async function saveCloudProject(
   return request<RecentProject & { revision: string }>(`/projects/${id}`, user, "PUT", {
     projectName: data.projectName,
     namespace: data.namespace,
-    selectedPath: data.selectedPath,
+    selectedPath: null, // Navigation is local to this browser.
     patch,
     revision,
     commitMessage,
