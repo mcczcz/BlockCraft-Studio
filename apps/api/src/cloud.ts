@@ -5,7 +5,7 @@ import {
   type VfsPatch,
   normalizeVfsPath,
 } from "@mc-studio/bedrock";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
@@ -264,19 +264,11 @@ export function cloudRoutes(entrySchema: z.ZodType<VfsEntry>) {
           }).returning({ id: projectCommits.id });
           const commitId = commit[0]?.id;
           if (!commitId) throw new Error("无法创建云端提交。");
-          const changedPaths = (await tx.select({ path: projectFiles.path }).from(projectFiles).where(eq(projectFiles.projectId, id))).map((row) => row.path);
-          if (changedPaths.length) {
-            const rows = await tx.select().from(projectFiles).where(
-              and(eq(projectFiles.projectId, id), inArray(projectFiles.path, changedPaths)),
-            );
-            const byPath = new Map(rows.map((row) => [row.path, row]));
-            await tx.insert(projectCommitChanges).values(changedPaths.map((path) => {
-              const entry = byPath.get(path);
-              return entry
-                ? { commitId, path, kind: entry.kind, content: entry.content, assetKey: entry.assetKey, deleted: false }
-                : { commitId, path, kind: null, content: null, assetKey: null, deleted: true };
-            }));
-          }
+          await tx.execute(sql`
+            insert into ${projectCommitChanges} (commit_id, path, kind, content, asset_key, deleted)
+            select ${commitId}, path, kind, content, asset_key, false
+            from ${projectFiles} where project_id = ${id}
+          `);
           await tx.update(projects).set({ currentCommitId: commitId }).where(owned);
           return row;
         })
@@ -312,39 +304,40 @@ export function cloudRoutes(entrySchema: z.ZodType<VfsEntry>) {
     const commitId = c.req.param("commitId");
     if (!uuid.safeParse(id).success || !uuid.safeParse(commitId).success)
       return c.json({ error: "提交编号错误。" }, 400);
-    const commits = await getDb().select().from(projectCommits).innerJoin(projects, eq(projectCommits.projectId, projects.id))
-      .where(and(eq(projectCommits.projectId, id), eq(projects.ownerId, c.var.user.id))).orderBy(projectCommits.createdAt);
-    const targetIndex = commits.findIndex(({ project_commits: row }) => row.id === commitId);
-    if (targetIndex < 0) return c.json({ error: "找不到云端提交。" }, 404);
-    const target = commits[targetIndex];
+    const db = getDb();
+    const [target] = await db.select({ commit: projectCommits, revision: projects.revision })
+      .from(projectCommits).innerJoin(projects, eq(projectCommits.projectId, projects.id))
+      .where(and(eq(projectCommits.id, commitId), eq(projectCommits.projectId, id),
+        eq(projects.ownerId, c.var.user.id)));
     if (!target) return c.json({ error: "找不到云端提交。" }, 404);
-    const history = commits.slice(0, targetIndex + 1);
-    const changes = await getDb().select().from(projectCommitChanges).where(
-      inArray(projectCommitChanges.commitId, history.map(({ project_commits: row }) => row.id)),
-    );
-    const files = new Map<string, typeof projectFiles.$inferSelect>();
-    for (const { project_commits: commit } of history) {
-      if (commit.fullSnapshot) files.clear();
-      for (const change of changes.filter((item) => item.commitId === commit.id)) {
-        if (change.deleted) files.delete(change.path);
-        else files.set(change.path, {
-          projectId: id,
-          path: change.path,
-          kind: change.kind as "text" | "binary",
-          content: change.content,
-          assetKey: change.assetKey,
-        });
+
+    const files: (typeof projectFiles.$inferSelect)[] = [];
+    // Full snapshots need one file query. Only deltas require walking parents, newest first.
+    let commit = target.commit;
+    const seen = new Set<string>();
+    while (true) {
+      const changes = await db.select().from(projectCommitChanges)
+        .where(eq(projectCommitChanges.commitId, commit.id));
+      for (const { path, kind, content, assetKey, deleted } of changes) {
+        if (seen.has(path)) continue;
+        if (!commit.fullSnapshot) seen.add(path);
+        if (!deleted && kind) files.push({ projectId: id, path, kind, content, assetKey });
       }
+      if (commit.fullSnapshot || !commit.parentId) break;
+      const [parent] = await db.select().from(projectCommits)
+        .where(and(eq(projectCommits.projectId, id), eq(projectCommits.id, commit.parentId)));
+      if (!parent) throw new Error("找不到云端父提交。");
+      commit = parent;
     }
     return c.json({
-      projectName: target.project_commits.projectName,
-      namespace: target.project_commits.namespace,
-      selectedPath: target.project_commits.selectedPath,
-      snapshot: await hydrateSnapshot([...files.values()]),
-      revision: target.projects.revision,
+      projectName: target.commit.projectName,
+      namespace: target.commit.namespace,
+      selectedPath: target.commit.selectedPath,
+      snapshot: await hydrateSnapshot(files),
+      revision: target.revision,
       commitId,
-      message: target.project_commits.message,
-      createdAt: target.project_commits.createdAt.getTime(),
+      message: target.commit.message,
+      createdAt: target.commit.createdAt.getTime(),
     });
   });
   return api;

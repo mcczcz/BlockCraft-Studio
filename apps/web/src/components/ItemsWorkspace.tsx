@@ -9,7 +9,9 @@ import { ItemsOverview } from "./ItemsOverview.js";
 import { ResourceEditorHeader } from "./ResourceLibrary.js";
 
 export function ItemsWorkspace({ section, navigate }: WorkspaceProps) {
-  const { snapshot, selectedPath, selectFile } = useProjectStore();
+  const snapshot = useProjectStore((s) => s.snapshot);
+  const selectedPath = useProjectStore((s) => s.selectedPath);
+  const selectFile = useProjectStore((s) => s.selectFile);
   const showGui = section === "edit";
   const parsed = useMemo(
     () =>

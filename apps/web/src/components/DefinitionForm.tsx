@@ -1,3 +1,4 @@
+import { AnalysisNotice } from "./AnalysisNotice.js";
 import { SHORT_NAME_REGEX, VirtualFileSystem } from "@mc-studio/bedrock";
 import { Check } from "lucide-react";
 import { type ReactNode, useState } from "react";
@@ -73,7 +74,11 @@ export function CreateDefinition({
   onClose: () => void;
   onCreated: (path: string) => void;
 }) {
-  const { snapshot, namespace, applySnapshot, references } = useProjectStore();
+  const snapshot = useProjectStore((s) => s.snapshot);
+  const namespace = useProjectStore((s) => s.namespace);
+  const applySnapshot = useProjectStore((s) => s.applySnapshot);
+  const references = useProjectStore((s) => s.references);
+  const ready = useProjectStore((s) => s.analysisStatus === "ready");
   const block = kind === "blocks";
   const label = block ? "方块" : "战利品表";
   const sourceId = bind && blockInfo(bind.doc).identifier;
@@ -94,7 +99,7 @@ export function CreateDefinition({
         (n) => n.kind === "block" && n.path && n.id === id,
       ));
   function create() {
-    if (!valid || duplicate) return;
+    if (!valid || duplicate || (block && !ready)) return;
     const vfs = VirtualFileSystem.fromSnapshot(snapshot);
     if (block) {
       const doc = newBlock(id, template);
@@ -198,7 +203,8 @@ export function CreateDefinition({
           <button type="button" className="action" onClick={onClose}>
             取消
           </button>
-          <button type="submit" className="action primary" disabled={!valid || !!duplicate}>
+          {block && !ready && <AnalysisNotice />}
+          <button type="submit" className="action primary" disabled={!valid || !!duplicate || (block && !ready)}>
             {bind ? "创建并绑定" : "创建并编辑"}
           </button>
         </div>

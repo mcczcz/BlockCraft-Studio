@@ -125,7 +125,9 @@ interface Props {
 }
 
 export function RecipeEditor({ initial, path, output, onClose, onSaved }: Props) {
-  const { namespace, snapshot, saveRecipe } = useProjectStore();
+  const namespace = useProjectStore((s) => s.namespace);
+  const snapshot = useProjectStore((s) => s.snapshot);
+  const saveRecipe = useProjectStore((s) => s.saveRecipe);
   const { assets, error: assetError } = useVanilla();
   const [template, setTemplate] = useState<string>();
   const [visibleCount, setVisibleCount] = useState(60);

@@ -12,7 +12,6 @@ import {
   createEmptyAddonProject,
   createItemFromTemplate,
   deleteItemFile,
-  exportMcaddon,
   isRecipeFilePath,
   readProjectSettings,
   removeItemComponent,
@@ -20,11 +19,11 @@ import {
   setProjectIcon,
   updateItemMeta,
   updateProjectSettings,
-  analyzeProject,
   type ProjectReferences,
   writeRecipe,
   writeTexture,
 } from "@mc-studio/bedrock";
+import { analyze, exportArchive as compressArchive } from "./background.js";
 import { create } from "zustand";
 import { saveVersion } from "./history.js";
 import { rememberLocation, savedPath } from "./editorLocation.js";
@@ -66,9 +65,11 @@ interface ProjectState extends ProjectData {
     png?: string;
     replace?: boolean;
   }) => void;
+  paths: string[];
+  analysisStatus: "pending" | "ready" | "error";
   validation: ValidationResult;
   references: ProjectReferences;
-  initProject: (settings: ProjectSettings, imported?: VirtualFileSystem) => Promise<void>;
+  initProject: (settings: ProjectSettings, imported?: VfsSnapshot, signal?: AbortSignal) => Promise<void>;
   focusRange?: { start: number; end: number };
   selectFile: (path: string, focusRange?: ProjectState["focusRange"]) => void;
   updateTextFile: (path: string, content: string) => void;
@@ -87,7 +88,15 @@ interface ProjectState extends ProjectData {
   restoreVersion: (project: ProjectData) => void;
   historyError: boolean;
 
-  exportArchive: () => Uint8Array;
+  exportArchive: () => Promise<Uint8Array<ArrayBuffer>>;
+}
+
+function emptyAnalysis(): Pick<ProjectState, "validation" | "references" | "analysisStatus"> {
+  return {
+    analysisStatus: "pending",
+    validation: { valid: false, issues: [] },
+    references: { nodes: new Map(), byPath: new Map(), issues: [], skipped: [] },
+  };
 }
 
 function createInitialState() {
@@ -112,7 +121,8 @@ function createInitialState() {
     namespace: "myteam",
     snapshot: vfs.toSnapshot(),
     selectedPath: demo.itemPath,
-    ...analyzeProject(vfs, "myteam"),
+    paths: vfs.listFiles(),
+    ...emptyAnalysis(),
   };
 }
 
@@ -120,10 +130,11 @@ function capture({ projectName, namespace, selectedPath, snapshot }: ProjectData
   return { projectName, namespace, selectedPath, snapshot };
 }
 
-function restore(project: ProjectData) {
+function restore(project: ProjectData, switching = false) {
   return {
     ...project,
-    ...analyzeProject(VirtualFileSystem.fromSnapshot(project.snapshot), project.namespace),
+    paths: Object.keys(project.snapshot.files).sort(),
+    ...(switching ? emptyAnalysis() : { analysisStatus: "pending" as const }),
   };
 }
 
@@ -131,7 +142,7 @@ export const useProjectStore = create<ProjectState>((set, get) => {
   let lastEdit = { key: "", time: 0 };
 
   function commit(
-    vfs: VirtualFileSystem,
+    source: VirtualFileSystem | VfsSnapshot,
     changes: Partial<Omit<ProjectData, "snapshot">> = {},
     key = "",
   ) {
@@ -139,10 +150,14 @@ export const useProjectStore = create<ProjectState>((set, get) => {
     const now = Date.now();
     const merge = key && key === lastEdit.key && now - lastEdit.time < 650;
     lastEdit = { key, time: now };
+    const snapshot = source instanceof VirtualFileSystem ? source.toSnapshot() : source;
+    const paths = source instanceof VirtualFileSystem ? Object.keys(snapshot.files).sort() : state.paths;
     set({
       ...changes,
-      snapshot: vfs.toSnapshot(),
-      ...analyzeProject(vfs, changes.namespace ?? state.namespace),
+      snapshot,
+      paths: paths === state.paths || (paths.length === state.paths.length &&
+        paths.every((path, i) => path === state.paths[i])) ? state.paths : paths,
+      analysisStatus: "pending",
       past: merge ? state.past : [...state.past.slice(-49), capture(state)],
       future: [],
     });
@@ -152,7 +167,7 @@ export const useProjectStore = create<ProjectState>((set, get) => {
     lastEdit.key = "";
     cloudBase = revision ? project.snapshot : undefined;
     set({
-      ...restore(capture(project)),
+      ...restore(capture(project), true),
       selectedPath: savedPath({ projectId, user: get().user }, project),
       focusRange: undefined,
       projectId,
@@ -224,15 +239,20 @@ export const useProjectStore = create<ProjectState>((set, get) => {
       set({ recent: [summary, ...get().recent] });
       switchProject(summary.id, project, summary.revision);
     },
-    async initProject(settings, imported) {
-      const vfs = imported ?? createEmptyAddonProject(settings);
-      setProjectIcon(vfs, settings.icon);
+    async initProject(settings, imported, signal) {
+      let snapshot = imported;
+      if (!snapshot) {
+        const vfs = createEmptyAddonProject(settings);
+        setProjectIcon(vfs, settings.icon);
+        snapshot = vfs.toSnapshot();
+      }
       await flushProject();
+      signal?.throwIfAborted();
       switchProject(crypto.randomUUID(), {
         projectName: settings.name,
         namespace: settings.namespace,
         selectedPath: null,
-        snapshot: vfs.toSnapshot(),
+        snapshot,
       });
     },
     updateSettings(settings, migrate) {
@@ -260,10 +280,17 @@ export const useProjectStore = create<ProjectState>((set, get) => {
       set({ selectedPath: path, focusRange });
     },
     updateTextFile(path, content) {
-      const vfs = current();
-      if (vfs.readText(path) === content) return;
-      vfs.writeText(path, content);
-      commit(vfs, {}, path);
+      const { snapshot } = get();
+      const entry = snapshot.files[path];
+      if (entry?.kind === "text") {
+        if (entry.content === content) return;
+        // Editing an existing file preserves the path list and all other file identities.
+        commit({ ...snapshot, files: { ...snapshot.files, [path]: { kind: "text", content } } }, {}, path);
+      } else {
+        const vfs = current();
+        vfs.writeText(path, content);
+        commit(vfs, {}, path);
+      }
     },
     addItem(input) {
       const vfs = current();
@@ -326,10 +353,41 @@ export const useProjectStore = create<ProjectState>((set, get) => {
       commit(VirtualFileSystem.fromSnapshot(snapshot), { projectName, namespace, selectedPath });
     },
     exportArchive() {
-      return exportMcaddon(current());
+      return compressArchive(get().snapshot);
     },
   };
 });
+
+// Coalesce typing and keep only the latest snapshot waiting behind an active analysis.
+let analyzing = false;
+let analysisTimer: number | undefined;
+function scheduleAnalysis(delay = 0) {
+  window.clearTimeout(analysisTimer);
+  analysisTimer = window.setTimeout(async () => {
+    analysisTimer = undefined;
+    if (analyzing) return;
+    analyzing = true;
+    const { snapshot, namespace } = useProjectStore.getState();
+    const isCurrent = () => {
+      const state = useProjectStore.getState();
+      return state.snapshot === snapshot && state.namespace === namespace;
+    };
+    try {
+      const result = await analyze(snapshot, namespace);
+      if (isCurrent()) useProjectStore.setState({ ...result, analysisStatus: "ready" });
+    } catch {
+      if (isCurrent()) useProjectStore.setState({ analysisStatus: "error" });
+    } finally {
+      analyzing = false;
+      if (!isCurrent() && analysisTimer === undefined) scheduleAnalysis();
+    }
+  }, delay);
+}
+
+export function retryAnalysis() {
+  useProjectStore.setState({ analysisStatus: "pending" });
+  scheduleAnalysis();
+}
 
 // Serialize writes so each edit uses the revision returned by the preceding save.
 let pending: Promise<void> | undefined;
@@ -408,7 +466,7 @@ export async function initializeProjects(localOnly = false) {
       const project = user ? await readCloudProject(user, latest.id) : await readProject(latest.id);
       cloudBase = user ? project.snapshot : undefined;
       useProjectStore.setState({
-        ...restore(capture(project)),
+        ...restore(capture(project), true),
         projectId: latest.id,
         selectedPath: savedPath({ projectId: latest.id, user }, project),
         saveStatus: "saved",
@@ -426,7 +484,11 @@ export async function initializeProjects(localOnly = false) {
     if (event.key !== "studio-account" || event.newValue === (user?.id ?? "")) return;
     if (useProjectStore.getState().saveStatus === "saved") window.location.reload();
   });
+  scheduleAnalysis();
   useProjectStore.subscribe((current, previous) => {
+    if (current.snapshot !== previous.snapshot || current.namespace !== previous.namespace) {
+      scheduleAnalysis(current.projectId === previous.projectId ? 150 : 0);
+    }
     if (current.projectId !== previous.projectId || current.selectedPath !== previous.selectedPath) {
       rememberLocation(current, current.selectedPath);
     }

@@ -70,7 +70,12 @@ function readTabs(key: string): EditorTab[] {
 }
 
 export function useEditorTabs(id: WorkspaceId, section: Section, navigate: Navigate) {
-  const { user, projectId, selectedPath, snapshot, selectFile } = useProjectStore();
+  const user = useProjectStore((s) => s.user);
+  const projectId = useProjectStore((s) => s.projectId);
+  const selectedPath = useProjectStore((s) => s.selectedPath);
+  const paths = useProjectStore((s) => s.paths);
+  const files = useMemo(() => new Set(paths), [paths]);
+  const selectFile = useProjectStore((s) => s.selectFile);
   const key = "studio-tabs:" + (user?.id ?? "guest") + ":" + projectId;
   const [state, setState] = useState(() => ({
     key,
@@ -107,7 +112,7 @@ export function useEditorTabs(id: WorkspaceId, section: Section, navigate: Navig
   }, [key]);
   const current =
     selectedPath &&
-    snapshot.files[selectedPath] &&
+    files.has(selectedPath) &&
     (section === "edit" || section === "code") &&
     valid({ id, section, path: selectedPath })
       ? selectedPath
@@ -116,7 +121,7 @@ export function useEditorTabs(id: WorkspaceId, section: Section, navigate: Navig
   // All entry points (including validation, references and undo) share the same selection.
   useLayoutEffect(() => {
     setState((s) => {
-      let next = s.tabs.filter((t) => Object.hasOwn(snapshot.files, t.path));
+      let next = s.tabs.filter((t) => files.has(t.path));
       let history = s.trail;
       let position = s.index;
       if (current && (section === "edit" || section === "code")) {
@@ -134,7 +139,7 @@ export function useEditorTabs(id: WorkspaceId, section: Section, navigate: Navig
         ? s
         : { ...s, tabs: next, trail: history, index: position };
     });
-  }, [current, id, section, snapshot.files, key]);
+  }, [current, id, section, files, key]);
 
   useLayoutEffect(() => {
     for (const p of session.views.keys()) {

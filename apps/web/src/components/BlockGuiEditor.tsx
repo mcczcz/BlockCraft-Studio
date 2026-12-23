@@ -185,7 +185,9 @@ export function BlockGuiEditor({
   save,
   navigate,
 }: { doc: Row; path: string; save: (doc: Row) => void; navigate: Navigate }) {
-  const { snapshot, updateTextFile, selectFile } = useProjectStore();
+  const snapshot = useProjectStore((s) => s.snapshot);
+  const updateTextFile = useProjectStore((s) => s.updateTextFile);
+  const selectFile = useProjectStore((s) => s.selectFile);
   const [panel, setPanel] = useState<"components" | "loot" | null>(null);
   const [search, setSearch] = useState("");
   const { body, description, identifier, components, key } = blockInfo(doc);

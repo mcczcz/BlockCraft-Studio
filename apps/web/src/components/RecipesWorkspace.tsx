@@ -9,7 +9,9 @@ import { RecipeEditor, types } from "./RecipeEditor.js";
 import { VanillaButton } from "./VanillaPicker.js";
 
 export function RecipesWorkspace({ paths, section, navigate }: WorkspaceProps) {
-  const { snapshot, selectedPath, selectFile } = useProjectStore();
+  const snapshot = useProjectStore((s) => s.snapshot);
+  const selectedPath = useProjectStore((s) => s.selectedPath);
+  const selectFile = useProjectStore((s) => s.selectFile);
   const [filter, setFilter] = useState("");
   const [query, setQuery] = useState("");
   const entries = useMemo(

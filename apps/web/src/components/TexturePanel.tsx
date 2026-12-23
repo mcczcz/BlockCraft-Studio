@@ -97,7 +97,9 @@ export function TexturePanel({
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const { snapshot, changeTexture, references } = useProjectStore();
+  const snapshot = useProjectStore((s) => s.snapshot);
+  const changeTexture = useProjectStore((s) => s.changeTexture);
+  const references = useProjectStore((s) => s.references);
   const vfs = useMemo(() => VirtualFileSystem.fromSnapshot(snapshot), [snapshot]);
   const textures = useMemo(() => listTextures(vfs), [vfs]);
   const [path, setPath] = useState(

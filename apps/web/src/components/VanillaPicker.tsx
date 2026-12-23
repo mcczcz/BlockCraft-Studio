@@ -1,3 +1,4 @@
+import { AnalysisNotice } from "./AnalysisNotice.js";
 import { readRecipe, TARGET_BEDROCK_VERSION } from "@mc-studio/bedrock";
 import { BookOpen, Box, Search } from "lucide-react";
 import { useState, useEffect, useMemo } from "react";
@@ -34,7 +35,12 @@ function VanillaPicker({ kind, onOpen, onDraft, close }: Props & { close: () => 
   const [limit, setLimit] = useState(48);
   const [selected, setSelected] = useState<Template>();
   const [problem, setProblem] = useState("");
-  const { snapshot, namespace, references, selectFile, applySnapshot } = useProjectStore();
+  const snapshot = useProjectStore((s) => s.snapshot);
+  const namespace = useProjectStore((s) => s.namespace);
+  const references = useProjectStore((s) => s.references);
+  const ready = useProjectStore((s) => s.analysisStatus === "ready");
+  const selectFile = useProjectStore((s) => s.selectFile);
+  const applySnapshot = useProjectStore((s) => s.applySnapshot);
   useEffect(() => {
     if (!assets) return;
     let live = true;
@@ -61,6 +67,7 @@ function VanillaPicker({ kind, onOpen, onDraft, close }: Props & { close: () => 
     );
   }, [query, type, list]);
   const current = selected ?? visible[0];
+  const analyzing = !ready && !onDraft && kind !== "textures";
   const existing =
     current &&
     (kind === "textures"
@@ -240,10 +247,11 @@ function VanillaPicker({ kind, onOpen, onDraft, close }: Props & { close: () => 
           >
             Mojang 官方样例
           </a>
+          {analyzing && <AnalysisNotice />}
           <button
             type="button"
             className="action primary"
-            disabled={!current || (!!onDraft && mode === "code")}
+            disabled={analyzing || !current || (!!onDraft && mode === "code")}
             onClick={choose}
           >
             {onDraft

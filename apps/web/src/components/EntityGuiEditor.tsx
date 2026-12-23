@@ -37,7 +37,9 @@ export function CreateEntity({ kind, target, onClose, onCreated }: {
   onClose: () => void;
   onCreated: (path: string) => void;
 }) {
-  const { snapshot, namespace, applySnapshot } = useProjectStore();
+  const snapshot = useProjectStore((s) => s.snapshot);
+  const namespace = useProjectStore((s) => s.namespace);
+  const applySnapshot = useProjectStore((s) => s.applySnapshot);
   const entity = kind === "entities";
   const [input, setInput] = useState(target ?? "");
   const [filename, setFilename] = useState<string>();
@@ -138,7 +140,8 @@ export function EntityGuiEditor({ kind, doc, path, save, navigate }: {
   save: (next: Row) => void;
   navigate: Navigate;
 }) {
-  const { snapshot, selectFile } = useProjectStore();
+  const snapshot = useProjectStore((s) => s.snapshot);
+  const selectFile = useProjectStore((s) => s.selectFile);
   const [creating, setCreating] = useState(false);
   const [group, setGroup] = useState("");
   const entity = kind === "entities";

@@ -1,3 +1,4 @@
+import { AnalysisNotice } from "./AnalysisNotice.js";
 import type { VfsEntry } from "@mc-studio/bedrock";
 import { AlertTriangle, FileUp, Folder } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -55,7 +56,9 @@ interface Props {
 }
 
 export function FileDialog({ request, folders, resourcesOnly, onDone, onClose }: Props) {
-  const { snapshot, references } = useProjectStore();
+  const snapshot = useProjectStore((s) => s.snapshot);
+  const references = useProjectStore((s) => s.references);
+  const ready = useProjectStore((s) => s.analysisStatus === "ready");
   const { action, path } = request;
   const creating = action === "file" || action === "folder" || action === "import";
   const isDir = folders.includes(path);
@@ -100,9 +103,11 @@ export function FileDialog({ request, folders, resourcesOnly, onDone, onClose }:
     (creating || !isDir || !within(dir, path));
   const available = folders.filter(allowed);
   const suggestions = commonDirs.filter((dir) => allowed(dir) && !folders.includes(dir));
+  const analyzing = !ready && !creating && action !== "copy" && affected.length > 0;
   const unchanged = !creating && !deleting && target === path;
 
   async function submit() {
+    if (analyzing) return;
     setError("");
     setBusy(true);
     try {
@@ -240,7 +245,7 @@ export function FileDialog({ request, folders, resourcesOnly, onDone, onClose }:
                 "复制会保留原标识符，创建后请检查是否重复。"
               ) : (
                 <>
-                  {incoming.size > 0 && (
+                  {analyzing ? <AnalysisNotice /> : incoming.size > 0 && (
                     <p>
                       已识别到 {incoming.size} 个引用文件，包括{" "}
                       {Array.from(incoming).slice(0, 2).join("、")}。
@@ -264,7 +269,7 @@ export function FileDialog({ request, folders, resourcesOnly, onDone, onClose }:
           <button
             type="submit"
             className={deleting ? "action danger border border-red-400/30" : "action primary"}
-            disabled={busy || unchanged || (uploading && !uploads.length)}
+            disabled={busy || analyzing || unchanged || (uploading && !uploads.length)}
           >
             {busy
               ? "处理中…"

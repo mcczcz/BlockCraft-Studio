@@ -48,7 +48,9 @@ export function CreateFeature({
   onClose: () => void;
   onCreated: (path: string) => void;
 }) {
-  const { snapshot, namespace, applySnapshot } = useProjectStore();
+  const snapshot = useProjectStore((s) => s.snapshot);
+  const namespace = useProjectStore((s) => s.namespace);
+  const applySnapshot = useProjectStore((s) => s.applySnapshot);
   const files = useMemo(() => featureFiles(snapshot), [snapshot]);
   const features = files.filter((file) => file.kind === "features" && file.identifier);
   const rule = kind === "feature_rules";
@@ -247,7 +249,9 @@ export function FeatureGuiEditor({
   save: (next: Row) => void;
   navigate: Navigate;
 }) {
-  const { snapshot, references, selectFile } = useProjectStore();
+  const snapshot = useProjectStore((s) => s.snapshot);
+  const references = useProjectStore((s) => s.references);
+  const selectFile = useProjectStore((s) => s.selectFile);
   const [creating, setCreating] = useState(false);
   const rule = kind === "feature_rules";
   const { root, identifier, type, description, body, targets } = featureInfo(doc, kind);

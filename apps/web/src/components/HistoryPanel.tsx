@@ -11,8 +11,15 @@ export function HistoryPanel({
   onClose,
   onRestore,
 }: { onClose: () => void; onRestore: () => void }) {
-  const { user, projectId, projectName, namespace, snapshot, restoreVersion, historyError, saveStatus, conflict } =
-    useProjectStore();
+  const user = useProjectStore((s) => s.user);
+  const projectId = useProjectStore((s) => s.projectId);
+  const projectName = useProjectStore((s) => s.projectName);
+  const namespace = useProjectStore((s) => s.namespace);
+  const snapshot = useProjectStore((s) => s.snapshot);
+  const restoreVersion = useProjectStore((s) => s.restoreVersion);
+  const historyError = useProjectStore((s) => s.historyError);
+  const saveStatus = useProjectStore((s) => s.saveStatus);
+  const conflict = useProjectStore((s) => s.conflict);
   const [keys, setKeys] = useState<HistoryKey[]>();
   const [commits, setCommits] = useState<CloudCommit[]>();
   const [index, setIndex] = useState(0);

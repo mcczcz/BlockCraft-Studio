@@ -9,7 +9,9 @@ import { TexturePanel } from "./TexturePanel.js";
 import { VanillaButton } from "./VanillaPicker.js";
 
 export function TexturesWorkspace({ paths, section, navigate }: WorkspaceProps) {
-  const { snapshot, selectedPath, references } = useProjectStore();
+  const snapshot = useProjectStore((s) => s.snapshot);
+  const selectedPath = useProjectStore((s) => s.selectedPath);
+  const references = useProjectStore((s) => s.references);
   const [query, setQuery] = useState("");
   const [upload, setUpload] = useState(false);
   const usage = useMemo(() => {

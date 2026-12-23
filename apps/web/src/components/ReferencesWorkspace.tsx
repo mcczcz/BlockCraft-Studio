@@ -1,3 +1,4 @@
+import { AnalysisNotice } from "./AnalysisNotice.js";
 import {
   type Resource,
   type Link,
@@ -46,14 +47,21 @@ function badge(r: Resource) {
     </span>
   );
 }
-export function ReferencesWorkspace({ navigate, section }: WorkspaceProps) {
-  const {
-    references: index,
-    snapshot,
-    selectedPath,
-    selectFile,
-    applySnapshot,
-  } = useProjectStore();
+export function ReferencesWorkspace(props: WorkspaceProps) {
+  const ready = useProjectStore((s) => s.analysisStatus === "ready");
+  // Wait for the first index, then keep the navigation trail across replacements.
+  const [initialized, setInitialized] = useState(ready);
+  if (!initialized && ready) setInitialized(true);
+  return initialized ? <ReferenceBrowser {...props} /> : <AnalysisNotice />;
+}
+
+function ReferenceBrowser({ navigate, section }: WorkspaceProps) {
+  const ready = useProjectStore((s) => s.analysisStatus === "ready");
+  const index = useProjectStore((s) => s.references);
+  const snapshot = useProjectStore((s) => s.snapshot);
+  const selectedPath = useProjectStore((s) => s.selectedPath);
+  const selectFile = useProjectStore((s) => s.selectFile);
+  const applySnapshot = useProjectStore((s) => s.applySnapshot);
   const [query, setQuery] = useState(
     section === "edit" && selectedPath && (index.byPath.get(selectedPath)?.length ?? 0) !== 1
       ? selectedPath
@@ -69,6 +77,7 @@ export function ReferencesWorkspace({ navigate, section }: WorkspaceProps) {
   const [replace, setReplace] = useState(false);
   const [target, setTarget] = useState("");
   const [error, setError] = useState("");
+  if (!ready) return <AnalysisNotice />;
   const all = Array.from(index.nodes.values());
   const missing = (n: Resource) => n.status === "missing" || n.status === "duplicate";
   const orphan = (n: Resource) =>

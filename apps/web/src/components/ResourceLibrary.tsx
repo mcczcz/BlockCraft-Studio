@@ -1,3 +1,4 @@
+import { AnalysisNotice } from "./AnalysisNotice.js";
 import { listRegisteredItems, VirtualFileSystem } from "@mc-studio/bedrock";
 import {
   ArrowLeft,
@@ -227,15 +228,14 @@ function ResourceDialog({
   onClose,
 }: Resource & { onClose: () => void }) {
   const [mode, setMode] = useState<"menu" | "delete" | "copy" | "save">("menu");
-  const {
-    snapshot,
-    references,
-    selectFile,
-    selectedPath,
-    removeItem,
-    removeRecipe,
-    applySnapshot,
-  } = useProjectStore();
+  const snapshot = useProjectStore((s) => s.snapshot);
+  const references = useProjectStore((s) => s.references);
+  const ready = useProjectStore((s) => s.analysisStatus === "ready");
+  const selectFile = useProjectStore((s) => s.selectFile);
+  const selectedPath = useProjectStore((s) => s.selectedPath);
+  const removeItem = useProjectStore((s) => s.removeItem);
+  const removeRecipe = useProjectStore((s) => s.removeRecipe);
+  const applySnapshot = useProjectStore((s) => s.applySnapshot);
   const label = labels[kind];
   function go(target: "references" | "files" | "items", file = path) {
     onClose();
@@ -309,6 +309,11 @@ function ResourceDialog({
         </div>
       </Panel>
     );
+  if (!ready) return (
+    <Panel title={"删除" + label} layout="confirm" onClose={onClose}>
+      <AnalysisNotice />
+    </Panel>
+  );
   const affected = resourceImpact(kind, path, snapshot, references);
   function remove() {
     if (kind === "items") removeItem(path);

@@ -1,7 +1,8 @@
 import type { VfsSnapshot } from "@mc-studio/bedrock";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useProjectStore } from "../../store/projectStore.js";
-import { type Resolution, draftChanges, previewDraft } from "./draft.js";
+import { retryAnalysis, useProjectStore } from "../../store/projectStore.js";
+import { validateDraft } from "../../store/background.js";
+import { type Resolution, type DraftPreview, draftChanges, mergeDraft, previewDraft } from "./draft.js";
 import { type Call, useAssistantHistory } from "./history.js";
 
 export type AssistantStatus = "idle" | "busy" | "pending";
@@ -107,7 +108,10 @@ export function useAssistant(scope: string, userId: string, open: boolean) {
   const selection = useModelSelection(userId, open);
   const history = useAssistantHistory(scope);
   const { thread } = history;
-  const { snapshot, validation, namespace, selectedPath } = useProjectStore();
+  const snapshot = useProjectStore((s) => s.snapshot);
+  const validation = useProjectStore((s) => s.validation);
+  const namespace = useProjectStore((s) => s.namespace);
+  const selectedPath = useProjectStore((s) => s.selectedPath);
   const [prompt, setPrompt] = useState("");
   const [references, setReferences] = useState<string[]>([]);
   const [calls, setCalls] = useState<Call[]>([]);
@@ -119,12 +123,41 @@ export function useAssistant(scope: string, userId: string, open: boolean) {
   const [error, setError] = useState("");
   const [choices, setChoices] = useState(new Map<string, Resolution>());
   const current = useRef<AbortController | undefined>(undefined);
-  const draft = useMemo(
-    () => open && thread.changes.length
-      ? previewDraft(thread.changes, snapshot, validation, namespace, choices)
-      : undefined,
-    [open, thread.changes, snapshot, validation, namespace, choices],
+  const analysisStatus = useProjectStore((s) => s.analysisStatus);
+  const merged = useMemo(
+    () => open && thread.changes.length ? mergeDraft(thread.changes, snapshot, choices) : undefined,
+    [open, thread.changes, snapshot, choices],
   );
+  const [checked, setChecked] = useState<DraftPreview>();
+  const [failed, setFailed] = useState<VfsSnapshot>();
+  const draftFailed = !!merged && failed === merged.result;
+  useEffect(() => {
+    if (!merged || analysisStatus !== "ready") {
+      setChecked(undefined);
+      setFailed(undefined);
+      return;
+    }
+    if (draftFailed) return;
+    setFailed(undefined);
+    if (!merged.paths.length) {
+      setChecked(previewDraft(merged, validation, validation));
+      return;
+    }
+    const controller = new AbortController();
+    validateDraft(merged.result, namespace, controller.signal).then(
+      (after) => setChecked(previewDraft(merged, validation, after)),
+      () => { if (!controller.signal.aborted) setFailed(merged.result); },
+    );
+    return () => controller.abort();
+  }, [merged, validation, namespace, analysisStatus, draftFailed]);
+  const draft = analysisStatus === "ready" && checked?.before === validation &&
+    checked.result === merged?.result ? checked : undefined;
+  const checking = merged && !draft;
+  const retryValidation = analysisStatus === "error" ? retryAnalysis
+    : analysisStatus === "ready" && draftFailed ? () => setFailed(undefined) : undefined;
+  const validationMessage = analysisStatus === "error" ? "项目校验失败"
+    : analysisStatus === "ready" && draftFailed ? "草稿校验失败"
+    : checking || analysisStatus === "pending" ? "正在校验…" : "";
   const status: AssistantStatus = busy ? "busy" : plan || thread.changes.length ? "pending" : "idle";
   const files = (draft?.result ?? snapshot).files;
   const message = withReferences(prompt.trim(), references);
@@ -134,7 +167,7 @@ export function useAssistant(scope: string, userId: string, open: boolean) {
       ? `含参考路径超出字数限制 ${message.length - 4000} 字，请缩短内容。`
       : "";
   const canSend =
-    !!selection.model && !!prompt.trim() && !inputError && !draft?.unresolved && !busy && !history.loading;
+    !checking && !!selection.model && !!prompt.trim() && !inputError && !draft?.unresolved && !busy && !history.loading;
 
   useEffect(() => () => current.current?.abort(), []);
   function stop() {
@@ -174,12 +207,12 @@ export function useAssistant(scope: string, userId: string, open: boolean) {
     setChoices((prev) => new Map(prev).set(path, { live, useDraft }));
   }
   function finish(apply: boolean) {
-    if (!draft || busy || history.loading) return;
+    if (!thread.changes.length || busy || history.loading) return;
     const state = useProjectStore.getState();
     if (assistantScope(state) !== scope) return;
     let content = "用户已放弃草稿，修改未写入。";
     if (apply) {
-      if (draft.unresolved || state.snapshot !== draft.base || state.namespace !== namespace) return;
+      if (!draft || draft.unresolved || state.snapshot !== draft.base || state.namespace !== namespace) return;
       if (draft.paths.length) {
         state.applySnapshot(draft.result);
         content = `已应用 ${draft.paths.length} 个文件的修改，可在项目中撤销。`;
@@ -269,7 +302,7 @@ export function useAssistant(scope: string, userId: string, open: boolean) {
   return {
     plan, setPlan, planning, prepare, editorRequest,
     history, status, busy, startedAt, canSend, prompt, setPrompt, references, setReferences, files,
-    selectedPath, namespace, validation, draft, resolve, finish, calls, submit, stop,
+    selectedPath, namespace, validation, validationMessage, retryValidation, draft, resolve, finish, calls, submit, stop,
     selectThread, removeThread, selection, error, inputError,
   };
 }

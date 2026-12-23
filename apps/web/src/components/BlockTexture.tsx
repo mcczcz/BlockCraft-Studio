@@ -35,7 +35,9 @@ export function BlockTexture({
   doc,
   save,
 }: { path: string; doc: Row; save: (doc: Row) => void }) {
-  const { snapshot, namespace, applySnapshot } = useProjectStore();
+  const snapshot = useProjectStore((s) => s.snapshot);
+  const namespace = useProjectStore((s) => s.namespace);
+  const applySnapshot = useProjectStore((s) => s.applySnapshot);
   const { assets } = useVanilla();
   const [error, setError] = useState("");
   const { components } = blockInfo(doc);

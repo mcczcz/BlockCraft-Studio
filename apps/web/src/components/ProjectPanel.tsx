@@ -26,19 +26,17 @@ interface Props {
 }
 
 export function ProjectPanel({ initial, onClose, onOpen, onHistory }: Props) {
-  const {
-    recent,
-    projectId,
-    projectName,
-    namespace,
-    snapshot,
-    openProject,
-    initProject,
-    updateSettings,
-    user,
-    uploadLocal,
-    historyError,
-  } = useProjectStore();
+  const recent = useProjectStore((s) => s.recent);
+  const projectId = useProjectStore((s) => s.projectId);
+  const projectName = useProjectStore((s) => s.projectName);
+  const namespace = useProjectStore((s) => s.namespace);
+  const snapshot = useProjectStore((s) => s.snapshot);
+  const openProject = useProjectStore((s) => s.openProject);
+  const initProject = useProjectStore((s) => s.initProject);
+  const updateSettings = useProjectStore((s) => s.updateSettings);
+  const user = useProjectStore((s) => s.user);
+  const uploadLocal = useProjectStore((s) => s.uploadLocal);
+  const historyError = useProjectStore((s) => s.historyError);
   const [mode, setMode] = useState<Mode>(initial);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);

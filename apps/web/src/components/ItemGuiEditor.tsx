@@ -99,14 +99,12 @@ export function ItemGuiEditor({
   onReferences,
 }: ItemGuiEditorProps) {
   const links = useProjectStore((s) => s.references.byPath.get(filePath)?.[0]?.incoming) ?? [];
-  const {
-    setItemComponentValue,
-    deleteItemComponent,
-    patchItemMeta,
-    snapshot,
-    namespace,
-    validation,
-  } = useProjectStore();
+  const setItemComponentValue = useProjectStore((s) => s.setItemComponentValue);
+  const deleteItemComponent = useProjectStore((s) => s.deleteItemComponent);
+  const patchItemMeta = useProjectStore((s) => s.patchItemMeta);
+  const snapshot = useProjectStore((s) => s.snapshot);
+  const namespace = useProjectStore((s) => s.namespace);
+  const validation = useProjectStore((s) => s.validation);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [recipeOpen, setRecipeOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");

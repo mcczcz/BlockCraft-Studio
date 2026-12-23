@@ -1,3 +1,4 @@
+import { AnalysisNotice } from "./AnalysisNotice.js";
 import type { ValidationIssue } from "@mc-studio/bedrock";
 import { findNodeAtLocation, parseTree, type ParseError } from "jsonc-parser";
 import { ArrowUpRight, CheckCircle2, Download } from "lucide-react";
@@ -31,7 +32,15 @@ interface Props {
 }
 
 export function ValidationPanel({ onClose, onLocate, onExport }: Props) {
-  const { validation, snapshot, selectFile } = useProjectStore();
+  const validation = useProjectStore((s) => s.validation);
+  const ready = useProjectStore((s) => s.analysisStatus === "ready");
+  const snapshot = useProjectStore((s) => s.snapshot);
+  const selectFile = useProjectStore((s) => s.selectFile);
+  if (!ready) return (
+    <Panel title={onExport ? "导出前检查" : "项目校验"} onClose={onClose}>
+      <AnalysisNotice />
+    </Panel>
+  );
   const errors = validation.issues.filter((issue) => issue.severity === "error");
   const warnings = validation.issues.filter((issue) => issue.severity === "warning");
   return (
@@ -101,7 +110,7 @@ export function ValidationPanel({ onClose, onLocate, onExport }: Props) {
             onClick={onExport}
           >
             <Download size={16} />
-            仍然导出
+            {validation.issues.length ? "仍然导出" : "导出"}
           </button>
         </div>
       )}

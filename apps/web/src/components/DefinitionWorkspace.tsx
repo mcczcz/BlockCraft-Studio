@@ -20,7 +20,10 @@ export function DefinitionWorkspace({
   section,
   navigate,
 }: WorkspaceProps): ReactElement {
-  const { selectedPath, snapshot, selectFile, updateTextFile } = useProjectStore();
+  const selectedPath = useProjectStore((s) => s.selectedPath);
+  const snapshot = useProjectStore((s) => s.snapshot);
+  const selectFile = useProjectStore((s) => s.selectFile);
+  const updateTextFile = useProjectStore((s) => s.updateTextFile);
   const [search, setSearch] = useState("");
   const { id, label, icon: Icon } = module;
   const entity = id === "entities" || id === "spawn_rules";

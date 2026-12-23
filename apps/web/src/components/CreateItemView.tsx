@@ -11,7 +11,9 @@ interface CreateItemViewProps {
 }
 
 export function CreateItemView({ onCreated, onBack }: CreateItemViewProps) {
-  const { namespace, snapshot, addItemFromTemplate } = useProjectStore();
+  const namespace = useProjectStore((s) => s.namespace);
+  const snapshot = useProjectStore((s) => s.snapshot);
+  const addItemFromTemplate = useProjectStore((s) => s.addItemFromTemplate);
   const initialTemplate = ITEM_TEMPLATES[0] as ItemTemplateSpec;
 
   const [selectedTemplateId, setSelectedTemplateId] = useState<ItemTemplateId>(initialTemplate.id);

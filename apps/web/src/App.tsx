@@ -1,8 +1,4 @@
-import {
-  completeSinglePack,
-  importMcaddon,
-  readProjectSettings,
-} from "@mc-studio/bedrock";
+import { ImportPanel } from "./components/ImportPanel.js";
 import {
   AlertCircle,
   CheckCircle2,
@@ -16,7 +12,7 @@ import {
   Upload,
   CircleUserRound,
 } from "lucide-react";
-import { type ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Panel } from "./components/Panel.js";
 import { EditorSession, useEditorTabs } from "./components/editorTabs.js";
 import { EditorTabsBar } from "./components/EditorTabsBar.js";
@@ -47,25 +43,17 @@ export function App({ localOnly }: { localOnly: boolean }) {
       window.removeEventListener("online", update);
     };
   }, []);
-  const {
-    selectedPath,
-    projectName,
-    namespace,
-    snapshot,
-    validation,
-    initProject,
-    projectId,
-    undo,
-    redo,
-    past,
-    future,
-    saveStatus,
-    user,
-    saveError,
-    conflict,
-    exportArchive,
-  } = useProjectStore();
-
+  const selectedPath = useProjectStore((s) => s.selectedPath);
+  const projectName = useProjectStore((s) => s.projectName);
+  const projectId = useProjectStore((s) => s.projectId);
+  const user = useProjectStore((s) => s.user);
+  const undo = useProjectStore((s) => s.undo);
+  const redo = useProjectStore((s) => s.redo);
+  const canUndo = useProjectStore((s) => s.past.length > 0);
+  const canRedo = useProjectStore((s) => s.future.length > 0);
+  const allPaths = useProjectStore((s) => s.paths);
+  const [importFile, setImportFile] = useState<File>();
+  const [exporting, setExporting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const theme = useTheme();
 
@@ -133,10 +121,7 @@ export function App({ localOnly }: { localOnly: boolean }) {
       rememberLocation({ user, projectId }, selectedPath, page);
     }
   }, [user, projectId, selectedPath, active, page]);
-  const paths = useMemo(() => {
-    const all = Object.keys(snapshot.files).sort();
-    return active ? all.filter(active.matches) : all;
-  }, [snapshot, active]);
+  const paths = useMemo(() => active ? allPaths.filter(active.matches) : allPaths, [allPaths, active]);
   function navigate(id: WorkspaceId, section: Section = "list") {
     setPage({ id, section });
   }
@@ -162,63 +147,25 @@ export function App({ localOnly }: { localOnly: boolean }) {
     const fallback = modules.find((m) => m.id !== "references" && m.matches(path));
     navigate(fallback?.id ?? "files", "edit");
   }
-  function handleExport() {
-    const bytes = exportArchive();
-    const copy = new Uint8Array(bytes);
-    const blob = new Blob([copy], { type: "application/zip" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${namespace}.mcaddon`;
-    a.click();
-    URL.revokeObjectURL(url);
-  }
-
-  async function handleImportChange(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    e.target.value = "";
+  async function handleExport() {
+    const { namespace, exportArchive } = useProjectStore.getState();
+    setExporting(true);
     try {
-      const vfs = importMcaddon(new Uint8Array(await file.arrayBuffer()));
-      const settings = readProjectSettings(vfs);
-      if (!vfs.has("BP/manifest.json") || !vfs.has("RP/manifest.json")) {
-        const missing = vfs.has("BP/manifest.json") ? "资源包" : "行为包";
-        if (
-          !window.confirm(
-            "仅检测到一个包。是否在新项目中补齐" + missing + "并关联两个包？原文件不会修改。",
-          )
-        )
-          return;
-        completeSinglePack(vfs, settings);
-      }
-      await initProject(settings, vfs);
-      openProject(false);
+      const bytes = await exportArchive();
+      const blob = new Blob([bytes], { type: "application/zip" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = namespace + ".mcaddon";
+      a.click();
+      URL.revokeObjectURL(url);
     } catch (err) {
-      setNotice("导入失败：" + (err instanceof Error ? err.message : String(err)));
+      setNotice("导出失败：" + (err instanceof Error ? err.message : String(err)));
+    } finally {
+      setExporting(false);
     }
   }
 
-  const validationButton = (
-    <button
-      type="button"
-      aria-label={validation.issues.length ? `查看校验结果，${validation.issues.length} 个问题` : "项目校验通过"}
-      title="查看项目校验"
-      className={`action gap-1.5 px-2 text-xs ${!validation.valid ? "text-red-300" : validation.issues.length ? "text-amber-300" : "text-zinc-400"}`}
-      onClick={() => setTool("validation")}
-    >
-      {!validation.issues.length ? (
-        <>
-          <CheckCircle2 size={17} className="text-emerald-300" />
-          <span className="hidden lg:inline">校验通过</span>
-        </>
-      ) : (
-        <>
-          <AlertCircle size={17} />
-          {validation.issues.length}<span className="hidden sm:inline">个{validation.valid ? "警告" : "问题"}</span>
-        </>
-      )}
-    </button>
-  );
   const transfers = (close: () => void) => (
     <>
       <button
@@ -232,18 +179,12 @@ export function App({ localOnly }: { localOnly: boolean }) {
         <Upload size={17} />
         导入包
       </button>
-      <button
-        type="button"
-        className="action ghost-outline"
-        onClick={() => {
-          close();
-          if (validation.issues.length) setTool("export");
-          else handleExport();
-        }}
-      >
-        <Download size={17} />
-        导出
-      </button>
+      <ExportButton exporting={exporting} onExport={() => {
+        close();
+        const { validation, analysisStatus } = useProjectStore.getState();
+        if (analysisStatus !== "ready" || validation.issues.length) setTool("export");
+        else void handleExport();
+      }} />
     </>
   );
 
@@ -255,7 +196,10 @@ export function App({ localOnly }: { localOnly: boolean }) {
         type="file"
         accept=".mcaddon,.mcpack,.zip"
         className="hidden"
-        onChange={handleImportChange}
+        onChange={(e) => {
+          setImportFile(e.target.files?.[0]);
+          e.target.value = "";
+        }}
       />
       <header className="studio-header">
         <div className="flex min-w-0 items-center gap-1 md:gap-2">
@@ -279,22 +223,12 @@ export function App({ localOnly }: { localOnly: boolean }) {
           >
             <span className="min-w-0">
               <strong className="block truncate text-zinc-200">{active ? projectName : "项目管理"}</strong>
-              <span
-                className={`block truncate text-xs ${saveStatus === "error" ? "text-red-300" : "text-zinc-400"}`}
-              >
-                {saveStatus === "saved"
-                  ? user
-                    ? "已保存到云端"
-                    : "已保存到本机"
-                  : saveStatus === "pending"
-                    ? "保存中…"
-                    : "保存失败"}
-              </span>
+              <SaveStatus />
             </span>
             <ChevronDown className="shrink-0 text-zinc-400" size={15} />
           </button>
         </div>
-        {(past.length > 0 || future.length > 0) && (
+        {(canUndo || canRedo) && (
           <div className="flex shrink-0 items-center">
             <button
               type="button"
@@ -302,7 +236,7 @@ export function App({ localOnly }: { localOnly: boolean }) {
               title="撤销 (Ctrl+Z)"
               aria-label="撤销"
               onClick={undo}
-              disabled={!past.length}
+              disabled={!canUndo}
             >
               <Undo2 size={17} />
             </button>
@@ -312,14 +246,14 @@ export function App({ localOnly }: { localOnly: boolean }) {
               title="重做 (Ctrl+Y)"
               aria-label="重做"
               onClick={redo}
-              disabled={!future.length}
+              disabled={!canRedo}
             >
               <Redo2 size={17} />
             </button>
           </div>
         )}
         <div className="ml-auto flex shrink-0 items-center gap-0.5 md:gap-1">
-          {validationButton}
+          <ValidationButton onOpen={() => setTool("validation")} />
             <button
               type="button"
               className="action hidden px-2 md:inline-flex"
@@ -376,21 +310,7 @@ export function App({ localOnly }: { localOnly: boolean }) {
           )}
         </div>
       )}
-      {saveStatus === "error" && (
-        <div
-          role="alert"
-          className="flex items-center justify-center gap-2 border-b border-red-500/25 bg-red-950/70 px-3 text-xs text-red-200 backdrop-blur-sm"
-        >
-          {saveError}
-          <button
-            className="action"
-            type="button"
-            onClick={() => void (conflict ? saveConflictCopy() : flushProject()).catch(() => {})}
-          >
-            {conflict ? "另存副本" : "重试"}
-          </button>
-        </div>
-      )}
+      <SaveError />
       <div className="flex min-h-0 flex-1">
         <Sidebar
           active={active}
@@ -475,8 +395,12 @@ export function App({ localOnly }: { localOnly: boolean }) {
         <HistoryPanel key={projectId} onClose={closeTool} onRestore={() => openProject(false)} />
       )}
       {tool === "account" && <AccountPanel onClose={closeTool} />}
+      {importFile && (
+        <ImportPanel file={importFile} onClose={() => setImportFile(undefined)}
+          onImported={() => openProject(false)} onError={setNotice} />
+      )}
       {notice && (
-        <Panel layout="confirm" title="导入包" onClose={() => setNotice("")}>
+        <Panel layout="confirm" title="文件传输" onClose={() => setNotice("")}>
           <p role="alert" className="break-words p-5 text-red-300">
             {notice}
           </p>
@@ -501,5 +425,86 @@ export function App({ localOnly }: { localOnly: boolean }) {
       )}
     </div>
     </EditorAIContext.Provider>
+  );
+}
+
+function SaveStatus() {
+  const saveStatus = useProjectStore((s) => s.saveStatus);
+  const user = useProjectStore((s) => s.user);
+  return (
+    <span
+      className={`block truncate text-xs ${saveStatus === "error" ? "text-red-300" : "text-zinc-400"}`}
+    >
+      {saveStatus === "saved"
+        ? user
+          ? "已保存到云端"
+          : "已保存到本机"
+        : saveStatus === "pending"
+          ? "保存中…"
+          : "保存失败"}
+    </span>
+  );
+}
+
+function SaveError() {
+  const failed = useProjectStore((s) => s.saveStatus === "error");
+  const saveError = useProjectStore((s) => s.saveError);
+  const conflict = useProjectStore((s) => s.conflict);
+  if (!failed) return null;
+  return (
+    <div
+      role="alert"
+      className="flex items-center justify-center gap-2 border-b border-red-500/25 bg-red-950/70 px-3 text-xs text-red-200 backdrop-blur-sm"
+    >
+      {saveError}
+      <button
+        className="action"
+        type="button"
+        onClick={() => void (conflict ? saveConflictCopy() : flushProject()).catch(() => {})}
+      >
+        {conflict ? "另存副本" : "重试"}
+      </button>
+    </div>
+  );
+}
+
+function ExportButton({ exporting, onExport }: { exporting: boolean; onExport: () => void }) {
+  const pending = useProjectStore((s) => s.analysisStatus === "pending");
+  return (
+    <button type="button" className="action ghost-outline" disabled={exporting || pending} onClick={onExport}>
+      <Download size={17} />
+      {exporting ? "正在导出…" : "导出"}
+    </button>
+  );
+}
+
+function ValidationButton({ onOpen }: { onOpen: () => void }) {
+  const status = useProjectStore((s) => s.analysisStatus);
+  const validation = useProjectStore((s) => s.validation);
+  if (status !== "ready") return (
+    <button type="button" className="action px-2 text-xs" onClick={onOpen}>
+      {status === "pending" ? "校验中…" : "校验失败"}
+    </button>
+  );
+  return (
+    <button
+      type="button"
+      aria-label={validation.issues.length ? `查看校验结果，${validation.issues.length} 个问题` : "项目校验通过"}
+      title="查看项目校验"
+      className={`action gap-1.5 px-2 text-xs ${!validation.valid ? "text-red-300" : validation.issues.length ? "text-amber-300" : "text-zinc-400"}`}
+      onClick={onOpen}
+    >
+      {!validation.issues.length ? (
+        <>
+          <CheckCircle2 size={17} className="text-emerald-300" />
+          <span className="hidden lg:inline">校验通过</span>
+        </>
+      ) : (
+        <>
+          <AlertCircle size={17} />
+          {validation.issues.length}<span className="hidden sm:inline">个{validation.valid ? "警告" : "问题"}</span>
+        </>
+      )}
+    </button>
   );
 }

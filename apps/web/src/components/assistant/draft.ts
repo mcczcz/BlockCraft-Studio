@@ -2,8 +2,6 @@ import {
   type ValidationResult,
   type VfsEntry,
   type VfsSnapshot,
-  VirtualFileSystem,
-  validateProject,
 } from "@mc-studio/bedrock";
 import { changedPaths, sameEntry } from "../SnapshotDiff.js";
 
@@ -47,11 +45,9 @@ function unmatchedIssues(issues: ValidationIssue[], baseline: ValidationIssue[])
   });
 }
 
-export function previewDraft(
+export function mergeDraft(
   changes: DraftChange[],
   base: VfsSnapshot,
-  before: ValidationResult,
-  namespace: string,
   resolutions: Map<string, Resolution>,
 ) {
   const files = { ...base.files };
@@ -73,22 +69,22 @@ export function previewDraft(
     else delete files[path];
   }
   const result = { ...base, files };
-  const after = paths.length
-    ? validateProject(VirtualFileSystem.fromSnapshot(result), namespace)
-    : before;
+  return { base, result, paths, conflicts,
+    unresolved: conflicts.filter((conflict) => conflict.useDraft === undefined).length };
+}
+
+export function previewDraft(
+  merged: ReturnType<typeof mergeDraft>, before: ValidationResult, after: ValidationResult,
+) {
   const added = after === before ? [] : unmatchedIssues(after.issues, before.issues);
   const fixed = after === before ? [] : unmatchedIssues(before.issues, after.issues);
   return {
-    base,
-    result,
-    paths,
+    ...merged,
     before,
     after,
     addedErrors: added.filter((issue) => issue.severity === "error"),
     addedWarnings: added.filter((issue) => issue.severity === "warning"),
     fixedErrors: fixed.filter((issue) => issue.severity === "error"),
-    conflicts,
-    unresolved: conflicts.filter((conflict) => conflict.useDraft === undefined).length,
   };
 }
 

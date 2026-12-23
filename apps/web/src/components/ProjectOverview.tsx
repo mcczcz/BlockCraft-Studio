@@ -86,7 +86,11 @@ interface OverviewProps {
 }
 
 export function ProjectOverview({ paths, navigate, onNew, onResume }: OverviewProps) {
-  const { projectName, namespace, snapshot, selectFile, selectedPath } = useProjectStore();
+  const projectName = useProjectStore((s) => s.projectName);
+  const namespace = useProjectStore((s) => s.namespace);
+  const snapshot = useProjectStore((s) => s.snapshot);
+  const selectFile = useProjectStore((s) => s.selectFile);
+  const selectedPath = useProjectStore((s) => s.selectedPath);
   const icon = snapshot.files["RP/pack_icon.png"] ?? snapshot.files["BP/pack_icon.png"];
   const allItems = useMemo(
     () => listRegisteredItems(VirtualFileSystem.fromSnapshot(snapshot)),

@@ -42,7 +42,10 @@ export function FileTree({
   selectedPath,
   onSelectFile,
 }: FileTreeProps) {
-  const { user, projectId, snapshot, applySnapshot } = useProjectStore();
+  const user = useProjectStore((s) => s.user);
+  const projectId = useProjectStore((s) => s.projectId);
+  const snapshot = useProjectStore((s) => s.snapshot);
+  const applySnapshot = useProjectStore((s) => s.applySnapshot);
   const session = useContext(EditorSession);
   const storageKey = "studio-folders:" + (user?.id ?? "guest") + ":" + projectId;
   const [localDirs, setLocalDirs] = useState<string[]>(() => {

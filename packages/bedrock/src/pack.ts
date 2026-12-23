@@ -22,7 +22,7 @@ function isTextPath(path: string): boolean {
 
 const textDecoder = new TextDecoder("utf-8", { fatal: false });
 
-export function exportMcaddon(vfs: VirtualFileSystem): Uint8Array {
+export function exportMcaddon(vfs: VirtualFileSystem) {
   const archive: Record<string, Uint8Array> = {};
   for (const path of vfs.listFiles()) {
     const bytes = vfs.readBytes(path);
@@ -33,13 +33,40 @@ export function exportMcaddon(vfs: VirtualFileSystem): Uint8Array {
   return zipSync(archive, { level: 6 });
 }
 
-export function importMcaddon(bytes: Uint8Array): VirtualFileSystem {
+export interface ImportProgress {
+  percent: number;
+  files: number;
+  stage: string;
+}
+
+export function importMcaddon(
+  bytes: Uint8Array,
+  onProgress?: (progress: ImportProgress) => void,
+): VirtualFileSystem {
   const vfs = new VirtualFileSystem();
   const found = new Set<string>();
+  let processed = 0;
+  let lastPercent = -1;
+  function report(percent: number, stage: string) {
+    const value = Math.floor(percent);
+    if (!onProgress || value <= lastPercent) return;
+    lastPercent = value;
+    onProgress({ percent: value, files: processed, stage });
+  }
 
-  function unpack(archive: Uint8Array, nested = false) {
-    const files = Object.entries(unzipSync(archive))
-      .filter(([path]) => !path.endsWith("/") && !path.startsWith("__MACOSX/"))
+  function unpack(archive: Uint8Array, start: number, end: number, nested = false) {
+    // Weight decompression by compressed bytes, then file conversion by uncompressed bytes.
+    const middle = start + (end - start) * 0.4;
+    let compressed = 0;
+    const extracted = unzipSync(archive, {
+      filter({ name, size }) {
+        report(start + (middle - start) * compressed / archive.length, "正在解压项目文件…");
+        compressed += size;
+        return !name.endsWith("/") && !name.startsWith("__MACOSX/");
+      },
+    });
+    report(middle, "正在识别行为包和资源包…");
+    const files = Object.entries(extracted)
       .map(([path, data]) => [normalizeVfsPath(path.replace(/^(\.\/)+/, "")), data] as const);
     const roots: { prefix: string; pack: string }[] = [];
     for (const [path, data] of files) {
@@ -63,10 +90,15 @@ export function importMcaddon(bytes: Uint8Array): VirtualFileSystem {
       roots.push({ prefix, pack });
     }
     roots.sort((a, b) => b.prefix.length - a.prefix.length);
+    const total = files.reduce((sum, [, data]) => sum + data.length + 1, 0);
+    let offset = 0;
     for (const [path, data] of files) {
+      const from = middle + (end - middle) * offset / total;
+      offset += data.length + 1;
+      const to = middle + (end - middle) * offset / total;
       const root = roots.find(({ prefix }) => path.startsWith(prefix));
       if (!root && !nested && /\.mcpack$/i.test(path)) {
-        unpack(data, true);
+        unpack(data, from, to, true);
         continue;
       }
       const relative = root ? path.slice(root.prefix.length) : path;
@@ -76,9 +108,14 @@ export function importMcaddon(bytes: Uint8Array): VirtualFileSystem {
       if (vfs.has(target)) throw new Error(`导入文件路径重复：${target}`);
       if (isTextPath(target)) vfs.writeText(target, textDecoder.decode(data));
       else vfs.writeBinary(target, data);
+      processed++;
+      report(to, target.startsWith("RP/textures/") ? "正在处理资源包贴图…"
+        : target.startsWith("RP/") ? "正在处理资源包…"
+        : target.startsWith("BP/") ? "正在处理行为包…" : "正在处理项目文件…");
     }
   }
-  unpack(bytes);
+  unpack(bytes, 0, 98);
   if (!found.size) throw new Error("找不到 manifest.json，请选择基岩版行为包或资源包。");
+  report(99, "正在读取项目设置…");
   return vfs;
 }

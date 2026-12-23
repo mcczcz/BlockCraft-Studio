@@ -1,5 +1,6 @@
+import { useShallow } from "zustand/react/shallow";
 import Editor, { type OnMount } from "@monaco-editor/react";
-import { useContext, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { memo, useContext, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { EditorSession } from "./editorTabs.js";
 import { useProjectStore } from "../store/projectStore.js";
 import { useTheme } from "../theme.js";
@@ -16,11 +17,15 @@ function token(text: string, start: number, end: number) {
     (text.slice(start).match(/^[\w.:/-]+/)?.[0] ?? "");
 }
 
-export function FileContent() {
-  const { snapshot, selectedPath, updateTextFile, focusRange } = useProjectStore();
+export const FileContent = memo(function FileContent() {
+  const selectedPath = useProjectStore((s) => s.selectedPath);
+  const updateTextFile = useProjectStore((s) => s.updateTextFile);
+  const focusRange = useProjectStore((s) => s.focusRange);
   const theme = useTheme();
   const compact = useSyncExternalStore(subscribeScreen, () => compactScreen.matches);
-  const entry = selectedPath ? snapshot.files[selectedPath] : undefined;
+  const entry = useProjectStore(
+    useShallow((s) => s.selectedPath ? s.snapshot.files[s.selectedPath] : undefined),
+  );
   const textarea = useRef<HTMLTextAreaElement>(null);
   const editor = useRef<Parameters<OnMount>[0] | null>(null);
   const session = useContext(EditorSession);
@@ -130,7 +135,7 @@ export function FileContent() {
       )}
     </div>
   );
-}
+});
 
 function inferLanguage(path: string): string {
   if (path.endsWith(".json")) return "json";

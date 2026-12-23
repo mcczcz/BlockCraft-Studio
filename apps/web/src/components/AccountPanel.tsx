@@ -73,7 +73,8 @@ function QuotaEditor({
 }
 
 export function AccountPanel({ onClose }: { onClose: () => void }) {
-  const { user, saveStatus } = useProjectStore();
+  const user = useProjectStore((s) => s.user);
+  const saveStatus = useProjectStore((s) => s.saveStatus);
   const [renew, setRenew] = useState(false);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");

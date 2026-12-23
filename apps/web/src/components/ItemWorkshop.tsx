@@ -40,7 +40,10 @@ function suggest(items: RegisteredItemSummary[], id: string) {
   return value;
 }
 export function ItemWorkshop({ mode, items, selected, onClose, onOpen }: Props) {
-  const { user, namespace, applySnapshot, snapshot } = useProjectStore();
+  const user = useProjectStore((s) => s.user);
+  const namespace = useProjectStore((s) => s.namespace);
+  const applySnapshot = useProjectStore((s) => s.applySnapshot);
+  const snapshot = useProjectStore((s) => s.snapshot);
   const storage = "studio-item-templates:" + (user?.id ?? "guest");
   const [templates, setTemplates] = useState<ItemPreset[]>(() =>
     JSON.parse(localStorage.getItem(storage) ?? "[]"),

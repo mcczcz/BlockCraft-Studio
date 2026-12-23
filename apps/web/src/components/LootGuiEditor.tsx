@@ -197,7 +197,8 @@ function Entry({
 }
 
 function DropOptions({ path }: { path: string }) {
-  const { references, snapshot } = useProjectStore();
+  const references = useProjectStore((s) => s.references);
+  const snapshot = useProjectStore((s) => s.snapshot);
   const { assets } = useVanilla();
   const vanilla = useMemo(
     () =>
@@ -239,7 +240,8 @@ export function LootGuiEditor({
   save,
   navigate,
 }: { path: string; doc: Row; save: (doc: Row) => void; navigate: Navigate }) {
-  const { snapshot, selectFile } = useProjectStore();
+  const snapshot = useProjectStore((s) => s.snapshot);
+  const selectFile = useProjectStore((s) => s.selectFile);
   const blocks = linkedBlocks(snapshot, path);
   const pools = rows(doc.pools) ? doc.pools : [];
   const count = pools.reduce((n, pool) => n + (rows(pool.entries) ? pool.entries.length : 0), 0);

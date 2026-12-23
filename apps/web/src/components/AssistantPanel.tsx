@@ -300,6 +300,19 @@ function Conversation({ assistant: a }: { assistant: Assistant }) {
         </p>
       )}
       {a.history.error && <p role="alert" className="p-2 text-xs text-red-300">{a.history.error}</p>}
+      {!historyOpen && !a.history.loading && a.retryValidation && (
+        <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-ink/8 px-3 py-1 text-xs">
+          <span role="alert" className="mr-auto text-amber-300">{a.validationMessage}</span>
+          {!!a.history.thread.changes.length && (
+            <button type="button" className="action px-2 text-xs" disabled={a.busy} onClick={() => a.finish(false)}>
+              放弃草稿
+            </button>
+          )}
+          <button type="button" className="action ghost-outline px-2 text-xs" onClick={a.retryValidation}>
+            重试
+          </button>
+        </div>
+      )}
       {historyOpen ? (
         <ThreadList assistant={a} onBack={() => setHistoryOpen(false)} />
       ) : a.plan && !a.busy ? (
@@ -309,7 +322,9 @@ function Conversation({ assistant: a }: { assistant: Assistant }) {
       ) : (
         <>
           <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-ink/8 px-3 py-1 text-xs text-zinc-400">
-            <span className="mr-auto">{summary(a.draft?.after ?? a.validation)}</span>
+            <span className="mr-auto">
+              {!a.retryValidation && (a.validationMessage || summary(a.draft?.after ?? a.validation))}
+            </span>
             <button
               type="button"
               className="action px-2 text-xs"

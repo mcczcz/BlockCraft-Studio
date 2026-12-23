@@ -24,7 +24,11 @@ export function EditorTabsBar({
   navigate,
 }: { controller: TabController; navigate: Navigate }) {
   const { tabs, current, open, close, travel, session } = controller;
-  const { snapshot, selectFile, references, validation, applySnapshot } = useProjectStore();
+  const snapshot = useProjectStore((s) => s.snapshot);
+  const selectFile = useProjectStore((s) => s.selectFile);
+  const references = useProjectStore((s) => s.references);
+  const validation = useProjectStore((s) => s.validation);
+  const applySnapshot = useProjectStore((s) => s.applySnapshot);
   const [picker, setPicker] = useState<Picker | null>(null);
   const [menu, setMenu] = useState<string | null>(null);
   const [query, setQuery] = useState("");
