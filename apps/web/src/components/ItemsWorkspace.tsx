@@ -119,7 +119,7 @@ export function ItemsWorkspace({ section, navigate }: WorkspaceProps) {
             onReferences={() => navigate("references", "edit")}
           />
         ) : (
-          <FileContent />
+          <FileContent key={selectedPath} />
         )}
       </div>
       {(tool === "save" || tool === "copy") && (

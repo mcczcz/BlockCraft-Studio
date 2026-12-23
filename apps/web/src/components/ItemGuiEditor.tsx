@@ -13,6 +13,7 @@ import {
 } from "@mc-studio/bedrock";
 import { Check, Code2, Grid3X3, Plus, Search, Trash2 } from "lucide-react";
 import { useState } from "react";
+import { EditorScroll } from "./editorTabs.js";
 import { useProjectStore } from "../store/projectStore.js";
 
 import { Panel } from "./Panel.js";
@@ -164,7 +165,7 @@ export function ItemGuiEditor({
   }
 
   return (
-    <div className="h-full overflow-y-auto">
+    <EditorScroll path={filePath}>
       <div className="page grid items-start gap-4 lg:grid-cols-[minmax(17rem,1fr)_minmax(0,2fr)] lg:gap-6">
         <div className="min-w-0 space-y-4">
           {item && <ItemPreview item={item} />}
@@ -308,7 +309,7 @@ export function ItemGuiEditor({
                   className="flex flex-wrap items-start gap-2 border-t border-ink/8 py-2"
                 >
                   {!!feedback.length && <div className="w-full">{feedback}</div>}
-                  <details className="min-w-0 flex-1 py-2">
+                  <details data-component={componentId} className="min-w-0 flex-1 py-2">
                     <summary className="cursor-pointer break-all text-zinc-300">
                       {componentId === "minecraft:icon"
                         ? "物品图标"
@@ -337,7 +338,7 @@ export function ItemGuiEditor({
             return (
               <div key={componentId} className="border-t border-ink/8 py-3">
                 <div className="flex items-center justify-between gap-2">
-                  <details className="min-w-0 flex-1">
+                  <details data-component={componentId} className="min-w-0 flex-1">
                     <summary className="cursor-pointer py-2 font-medium">{spec.label}</summary>
                     <div className="space-y-1 pb-2 text-xs leading-relaxed text-zinc-400">
                       <code className="break-all text-emerald-300">{spec.id}</code>
@@ -621,6 +622,6 @@ export function ItemGuiEditor({
           </div>
         </Panel>
       )}
-    </div>
+    </EditorScroll>
   );
 }

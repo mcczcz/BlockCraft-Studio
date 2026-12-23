@@ -890,6 +890,7 @@ export function PixelEditor({
         <button
           type="button"
           className="action primary"
+          data-editor-save
           disabled={!ready || (copy ? !name.trim() : !dirty)}
           onClick={save}
         >

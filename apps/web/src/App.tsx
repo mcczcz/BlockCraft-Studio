@@ -18,6 +18,8 @@ import {
 } from "lucide-react";
 import { type ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
 import { Panel } from "./components/Panel.js";
+import { EditorSession, useEditorTabs } from "./components/editorTabs.js";
+import { EditorTabsBar } from "./components/EditorTabsBar.js";
 import { ValidationPanel } from "./components/ValidationPanel.js";
 import { HistoryPanel } from "./components/HistoryPanel.js";
 import { AssistantPanel } from "./components/AssistantPanel.js";
@@ -138,6 +140,7 @@ export function App({ localOnly }: { localOnly: boolean }) {
   function navigate(id: WorkspaceId, section: Section = "list") {
     setPage({ id, section });
   }
+  const editorTabs = useEditorTabs(page.id, page.section, navigate);
   function closeTool() {
     setTool(null);
   }
@@ -396,33 +399,38 @@ export function App({ localOnly }: { localOnly: boolean }) {
             page.section !== "list" || active?.group === "resources" || active?.group === "tools"
           }
         />
-        <main
-          key={projectId}
-          className="flex min-w-0 flex-1"
-          data-project-editor={
-            active &&
-            (active.group !== "content" || page.section === "code" || page.section === "edit")
-              ? true
-              : undefined
-          }
-        >
-          {active ? (
-            <active.View
-              key={active.id}
-              module={active}
-              paths={paths}
-              section={page.section}
-              navigate={navigate}
-            />
-          ) : (
-            <ProjectOverview
-              paths={paths}
-              navigate={navigate}
-              onNew={() => setTool("new")}
-              onResume={() => openProject(true)}
-            />
-          )}
-        </main>
+        <EditorSession.Provider value={editorTabs.session}>
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+            <EditorTabsBar key={projectId} controller={editorTabs} navigate={navigate} />
+            <main
+              key={projectId}
+              className="flex min-h-0 min-w-0 flex-1"
+              data-project-editor={
+                active &&
+                (active.group !== "content" || page.section === "code" || page.section === "edit")
+                  ? true
+                  : undefined
+              }
+            >
+              {active ? (
+                <active.View
+                  key={active.id}
+                  module={active}
+                  paths={paths}
+                  section={page.section}
+                  navigate={navigate}
+                />
+              ) : (
+                <ProjectOverview
+                  paths={paths}
+                  navigate={navigate}
+                  onNew={() => setTool("new")}
+                  onResume={() => openProject(true)}
+                />
+              )}
+            </main>
+          </div>
+        </EditorSession.Provider>
         {user && (
           <AssistantPanel
             key={scope}

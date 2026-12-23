@@ -8,7 +8,8 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { EditorSession } from "./editorTabs.js";
 import { useProjectStore } from "../store/projectStore.js";
 import { FileDialog } from "./FileDialog.js";
 import { FileMenu, type MenuTarget } from "./FileMenu.js";
@@ -42,6 +43,7 @@ export function FileTree({
   onSelectFile,
 }: FileTreeProps) {
   const { user, projectId, snapshot, applySnapshot } = useProjectStore();
+  const session = useContext(EditorSession);
   const storageKey = "studio-folders:" + (user?.id ?? "guest") + ":" + projectId;
   const [localDirs, setLocalDirs] = useState<string[]>(() => {
     try {
@@ -134,7 +136,10 @@ export function FileTree({
     const changed =
       Object.keys(files).length !== Object.keys(snapshot.files).length ||
       Object.keys(files).some((key) => snapshot.files[key] !== files[key]);
-    if (changed) applySnapshot(result.snapshot, selected);
+    if (changed) {
+      session?.remap(result.mapPath);
+      applySnapshot(result.snapshot, selected);
+    }
     setRequest(null);
     setQuery("");
     setActive(result.folders.includes(path) ? path : "");

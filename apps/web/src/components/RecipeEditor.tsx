@@ -605,6 +605,7 @@ export function RecipeEditor({ initial, path, output, onClose, onSaved }: Props)
         </button>
         <button
           type="button"
+          data-editor-save
           className="action primary"
           onClick={() => {
             try {

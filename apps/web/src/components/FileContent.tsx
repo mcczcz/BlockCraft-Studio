@@ -1,5 +1,6 @@
 import Editor, { type OnMount } from "@monaco-editor/react";
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { EditorSession } from "./editorTabs.js";
 import { useProjectStore } from "../store/projectStore.js";
 import { useTheme } from "../theme.js";
 
@@ -9,6 +10,12 @@ function subscribeScreen(listener: () => void) {
   return () => compactScreen.removeEventListener("change", listener);
 }
 
+function token(text: string, start: number, end: number) {
+  if (start !== end) return text.slice(start, end).trim();
+  return (text.slice(0, start).match(/[\w.:/-]+$/)?.[0] ?? "") +
+    (text.slice(start).match(/^[\w.:/-]+/)?.[0] ?? "");
+}
+
 export function FileContent() {
   const { snapshot, selectedPath, updateTextFile, focusRange } = useProjectStore();
   const theme = useTheme();
@@ -16,6 +23,34 @@ export function FileContent() {
   const entry = selectedPath ? snapshot.files[selectedPath] : undefined;
   const textarea = useRef<HTMLTextAreaElement>(null);
   const editor = useRef<Parameters<OnMount>[0] | null>(null);
+  const session = useContext(EditorSession);
+  useLayoutEffect(() => {
+    if (!session || !selectedPath || entry?.kind !== "text") return;
+    const view = session.views.get(selectedPath) ?? {};
+    session.views.set(selectedPath, view);
+    const input = textarea.current;
+    if (input && view.text) {
+      input.setSelectionRange(view.text.start, view.text.end);
+      input.scrollTop = view.text.top;
+      input.scrollLeft = view.text.left;
+    }
+    session.cursor.current = () => {
+      if (input) return token(input.value, input.selectionStart, input.selectionEnd);
+      const code = editor.current;
+      const model = code?.getModel();
+      const range = code?.getSelection();
+      if (!model || !range) return "";
+      return token(model.getValue(), model.getOffsetAt(range.getStartPosition()),
+        model.getOffsetAt(range.getEndPosition()));
+    };
+    return () => {
+      session.cursor.current = null;
+      if (input) view.text = {
+        start: input.selectionStart, end: input.selectionEnd, top: input.scrollTop, left: input.scrollLeft,
+      };
+      if (editor.current) view.code = editor.current.saveViewState();
+    };
+  }, [selectedPath, session, compact, entry?.kind]);
   function reveal() {
     const range = useProjectStore.getState().focusRange;
     if (!range) return;
@@ -61,8 +96,11 @@ export function FileContent() {
       );
     return (
       <Editor
+        saveViewState={false}
         onMount={(instance) => {
           editor.current = instance;
+          const saved = session?.views.get(selectedPath)?.code;
+          if (saved) instance.restoreViewState(saved);
           instance.onDidDispose(() => {
             editor.current = null;
           });

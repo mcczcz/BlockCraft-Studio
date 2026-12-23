@@ -71,7 +71,9 @@ export function FilesWorkspace({ paths, section, navigate, module }: WorkspacePr
             </button>
           )}
         </div>
-        <div className="min-h-0 flex-1">
+        <div className="min-h-0 flex-1" onFocusCapture={() => {
+          if (selected && section === "list") navigate(module.id, "edit");
+        }}>
           {selected ? (
             <FileContent key={selected} />
           ) : (

@@ -1,6 +1,7 @@
 import { VirtualFileSystem } from "@mc-studio/bedrock";
 import { ArrowLeft, Code2, Plus, Search, SlidersHorizontal, Trash2 } from "lucide-react";
 import { type ReactElement, useState } from "react";
+import { EditorScroll } from "./editorTabs.js";
 import { useProjectStore } from "../store/projectStore.js";
 import type { WorkspaceProps } from "../workspace.js";
 import { BlockGuiEditor } from "./BlockGuiEditor.js";
@@ -290,7 +291,7 @@ export function DefinitionWorkspace({
             </button>
           </div>
         ) : (
-          <div className="h-full overflow-y-auto">
+          <EditorScroll path={path}>
             {feature ? (
               <FeatureGuiEditor kind={id} doc={doc} path={path} save={save} navigate={navigate} />
             ) : entity ? (
@@ -300,7 +301,7 @@ export function DefinitionWorkspace({
             ) : (
               <LootGuiEditor doc={doc} path={path} save={save} navigate={navigate} />
             )}
-          </div>
+          </EditorScroll>
         )}
       </div>
     </div>
