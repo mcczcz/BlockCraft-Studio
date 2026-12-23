@@ -28,45 +28,44 @@ export function Sidebar({ active, navigate, focused }: NavigationProps & { focus
   const [expandedInEditor, setExpandedInEditor] = useState(false);
   const compact = focused ? !expandedInEditor : collapsed;
   const toggleLabel = compact ? "展开导航" : "折叠导航";
+  const toggle = (
+    <button
+      type="button"
+      title={toggleLabel}
+      aria-label={toggleLabel}
+      aria-expanded={!compact}
+      className="action px-2 text-zinc-400"
+      onClick={() =>
+        focused ? setExpandedInEditor(!expandedInEditor) : setCollapsed(!collapsed)
+      }
+    >
+      {compact ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
+    </button>
+  );
   return (
     <nav
       aria-label="工作台导航"
       className={`studio-sidebar ${compact ? "w-16" : "w-44 lg:w-52"}`}
     >
-      <div className="mb-3 flex items-center justify-between px-0.5 pt-1">
-        {!compact && (
-          <span className="px-2 text-[11px] font-medium tracking-wider text-zinc-500 uppercase">
-            工作台
-          </span>
-        )}
+      <div className="flex items-center gap-1">
         <button
           type="button"
-          title={toggleLabel}
-          aria-label={toggleLabel}
-          aria-expanded={!compact}
-          className="action flex-1 px-2 text-zinc-400 max-w-11"
-          onClick={() =>
-            focused ? setExpandedInEditor(!expandedInEditor) : setCollapsed(!collapsed)
-          }
+          title="项目概览"
+          aria-label="项目概览"
+          aria-pressed={!active}
+          className={`action nav-item h-10 flex-1 gap-2.5 ${compact ? "" : "justify-start"}`}
+          onClick={() => navigate("overview")}
         >
-          {compact ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
+          <LayoutDashboard size={18} />
+          {!compact && "项目概览"}
         </button>
+        {!compact && toggle}
       </div>
-      <button
-        type="button"
-        title="项目概览"
-        aria-label="项目概览"
-        aria-pressed={!active}
-        className={`action nav-item h-11 gap-3 ${compact ? "" : "justify-start"}`}
-        onClick={() => navigate("overview")}
-      >
-        <LayoutDashboard size={18} />
-        {!compact && "项目概览"}
-      </button>
+      {compact && toggle}
       {moduleGroups.map((group) => (
-        <div key={group.id} className="mt-4 space-y-1 border-t border-ink/6 pt-3">
+        <div key={group.id} className="mt-4 space-y-0.5 border-t border-ink/7 pt-3">
           {!compact && (
-            <h2 className="mb-2 px-3 text-[11px] font-medium tracking-wider text-zinc-500 uppercase">
+            <h2 className="mb-1.5 px-3 text-xs font-medium text-zinc-400">
               {group.label}
             </h2>
           )}
@@ -77,7 +76,7 @@ export function Sidebar({ active, navigate, focused }: NavigationProps & { focus
               title={label}
               aria-label={label}
               aria-pressed={active?.id === id}
-              className={`action nav-item h-11 w-full gap-3 ${compact ? "" : "justify-start"}`}
+              className={`action nav-item h-10 w-full gap-2.5 ${compact ? "" : "justify-start"}`}
               onClick={() => navigate(id)}
             >
               <Icon size={18} />
@@ -159,7 +158,7 @@ export function MobileNavigation({
     <>
       <nav
         aria-label="底部导航"
-        className="studio-footer grid shrink-0 grid-cols-5 border-t border-ink/8 bg-zinc-900/80 backdrop-blur-xl md:hidden"
+        className="studio-footer grid shrink-0 grid-cols-5 border-t border-ink/8 bg-zinc-900 md:hidden"
       >
         {tabs.map(({ id, label, icon: Icon, selected, click }) => (
           <button
@@ -170,7 +169,7 @@ export function MobileNavigation({
             className={`relative flex flex-col items-center justify-center gap-1 py-2 text-xs transition-colors ${selected ? "font-semibold text-emerald-300" : "text-zinc-400 hover:text-zinc-200"}`}
           >
             {selected && (
-              <span className="absolute top-0 h-0.5 w-8 rounded-full bg-emerald-400 shadow-[0_0_10px_#34d399]" />
+              <span className="absolute top-0 h-0.5 w-8 rounded-full bg-emerald-400" />
             )}
             <Icon size={20} strokeWidth={selected ? 2.4 : 1.8} />
             {label}

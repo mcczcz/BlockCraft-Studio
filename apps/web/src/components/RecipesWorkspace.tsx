@@ -63,7 +63,7 @@ export function RecipesWorkspace({ paths, section, navigate }: WorkspaceProps) {
         )}
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="text-xl font-semibold sm:text-2xl">合成配方</h1>
-          <span className="text-xs text-zinc-400">{paths.length} 个</span>
+          {paths.length > 0 && <span className="text-xs text-zinc-400">{paths.length} 个</span>}
           <div className="ml-auto">
             <VanillaButton
               kind="recipes"
@@ -79,31 +79,33 @@ export function RecipesWorkspace({ paths, section, navigate }: WorkspaceProps) {
             新建配方
           </button>
         </div>
-        <div className="my-5 flex gap-2">
-          <input
-            className="control min-w-0 flex-1 bg-zinc-900"
-            type="search"
-            aria-label="搜索配方"
-            placeholder="搜索配方、材料或产物 ID"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-          <select
-            className="control bg-zinc-900"
-            aria-label="配方类型"
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-          >
-            <option value="">全部类型</option>
-            {Object.entries(types).map(([id, type]) => (
-              <option key={id} value={id}>
-                {type.label}
-              </option>
-            ))}
-          </select>
-        </div>
+        {paths.length > 0 && (
+          <div className="my-5 flex gap-2">
+            <input
+              className="control min-w-0 flex-1 bg-zinc-900"
+              type="search"
+              aria-label="搜索配方"
+              placeholder="搜索配方、材料或产物 ID"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+            <select
+              className="control bg-zinc-900"
+              aria-label="配方类型"
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+            >
+              <option value="">全部类型</option>
+              {Object.entries(types).map(([id, type]) => (
+                <option key={id} value={id}>
+                  {type.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
         {!visible.length && (
-          <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-ink/8 px-4 py-20 text-center text-zinc-400">
+          <div className="mt-5 flex flex-col items-center gap-3 rounded-xl border border-dashed border-ink/10 px-4 py-16 text-center text-zinc-400">
             <Grid3X3 size={36} />
             {paths.length ? "没有匹配的配方。" : "新建第一份配方，让物品可以通过工作台或熔炉获得。"}
           </div>

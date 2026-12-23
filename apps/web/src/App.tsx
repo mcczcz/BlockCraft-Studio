@@ -1,5 +1,4 @@
 import {
-  TARGET_BEDROCK_VERSION,
   completeSinglePack,
   importMcaddon,
   readProjectSettings,
@@ -10,7 +9,6 @@ import {
   ChevronDown,
   Download,
   Moon,
-  Package,
   Redo2,
   Sparkles,
   Sun,
@@ -187,18 +185,20 @@ export function App({ localOnly }: { localOnly: boolean }) {
   const validationButton = (
     <button
       type="button"
-      className={`action ml-auto min-h-9 px-1 text-xs md:ml-0 ${!validation.valid ? "text-red-300" : validation.issues.length ? "text-amber-300" : "text-emerald-400"}`}
+      aria-label={validation.issues.length ? `查看校验结果，${validation.issues.length} 个问题` : "项目校验通过"}
+      title="查看项目校验"
+      className={`action gap-1.5 px-2 text-xs ${!validation.valid ? "text-red-300" : validation.issues.length ? "text-amber-300" : "text-zinc-400"}`}
       onClick={() => setTool("validation")}
     >
       {!validation.issues.length ? (
         <>
-          <CheckCircle2 size={15} />
-          校验通过
+          <CheckCircle2 size={17} className="text-emerald-300" />
+          <span className="hidden lg:inline">校验通过</span>
         </>
       ) : (
         <>
-          <AlertCircle size={15} />
-          {validation.issues.length} 个{validation.valid ? "警告" : "问题"}
+          <AlertCircle size={17} />
+          {validation.issues.length}<span className="hidden sm:inline">个{validation.valid ? "警告" : "问题"}</span>
         </>
       )}
     </button>
@@ -226,7 +226,7 @@ export function App({ localOnly }: { localOnly: boolean }) {
         }}
       >
         <Download size={17} />
-        导出<span className="hidden lg:inline">.mcaddon</span>
+        导出
       </button>
     </>
   );
@@ -241,8 +241,8 @@ export function App({ localOnly }: { localOnly: boolean }) {
         onChange={handleImportChange}
       />
       <header className="studio-header">
-        <div className="mr-2 flex min-w-0 items-center gap-2 px-2 md:mr-4 md:px-0">
-          <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-linear-to-br from-emerald-500/20 to-emerald-500/5 shadow-[inset_0_0_0_1px_rgba(52,211,153,0.25)]">
+        <div className="flex min-w-0 items-center gap-1 md:gap-2">
+          <span className="hidden size-8 shrink-0 place-items-center md:grid">
             <svg width="20" height="22" viewBox="0 0 26 28" aria-hidden="true" className="shrink-0">
               <path fill="#4cdca6" d="M13 0 26 7 13 14 0 7Z" />
               <path fill="#13885e" d="M0 7 13 14V28L0 21Z" />
@@ -250,7 +250,7 @@ export function App({ localOnly }: { localOnly: boolean }) {
               <path fill="#fff" d="m6 7 7-3.7L20 7l-7 3.7Z" opacity=".7" />
             </svg>
           </span>
-          <strong className="hidden whitespace-nowrap font-semibold text-base tracking-tight lg:block">
+          <strong className="hidden whitespace-nowrap font-semibold text-base tracking-tight xl:block">
             MC Addon <span className="text-emerald-400">Studio</span>
           </strong>
           <button
@@ -261,9 +261,9 @@ export function App({ localOnly }: { localOnly: boolean }) {
             onClick={() => setTool("projects")}
           >
             <span className="min-w-0">
-              <strong className="block truncate text-zinc-200">{projectName}</strong>
+              <strong className="block truncate text-zinc-200">{active ? projectName : "项目管理"}</strong>
               <span
-                className={`block truncate text-[11px] ${saveStatus === "error" ? "text-red-300" : "text-zinc-400"}`}
+                className={`block truncate text-xs ${saveStatus === "error" ? "text-red-300" : "text-zinc-400"}`}
               >
                 {saveStatus === "saved"
                   ? user
@@ -277,64 +277,67 @@ export function App({ localOnly }: { localOnly: boolean }) {
             <ChevronDown className="shrink-0 text-zinc-400" size={15} />
           </button>
         </div>
-        <button
-          type="button"
-          className="action px-2 text-xs"
-          aria-label={user ? "账号与云端" : "登录"}
-          title={user?.username ?? "登录"}
-          onClick={() => setTool("account")}
-        >
-          <CircleUserRound size={17} className={user ? "text-emerald-300" : ""} />
-          {user ? (
-            <span className="hidden max-w-24 truncate lg:block">{user.username}</span>
-          ) : (
-            "登录"
-          )}
-        </button>
-        <div className="flex shrink-0">
+        {(past.length > 0 || future.length > 0) && (
+          <div className="flex shrink-0 items-center">
+            <button
+              type="button"
+              className="action px-2 disabled:opacity-30"
+              title="撤销 (Ctrl+Z)"
+              aria-label="撤销"
+              onClick={undo}
+              disabled={!past.length}
+            >
+              <Undo2 size={17} />
+            </button>
+            <button
+              type="button"
+              className="action px-2 disabled:opacity-30"
+              title="重做 (Ctrl+Y)"
+              aria-label="重做"
+              onClick={redo}
+              disabled={!future.length}
+            >
+              <Redo2 size={17} />
+            </button>
+          </div>
+        )}
+        <div className="ml-auto flex shrink-0 items-center gap-0.5 md:gap-1">
+          {validationButton}
+            <button
+              type="button"
+              className="action hidden px-2 md:inline-flex"
+              title={theme === "dark" ? "切换为白色背景" : "切换为黑色背景"}
+              aria-label={theme === "dark" ? "切换为白色背景" : "切换为黑色背景"}
+              onClick={toggleTheme}
+            >
+              {theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}
+            </button>
           <button
             type="button"
-            className="action px-2 disabled:opacity-30"
-            title="撤销 (Ctrl+Z)"
-            aria-label="撤销"
-            onClick={undo}
-            disabled={!past.length}
+            className="action hidden md:inline-flex"
+            aria-pressed={assistantOpen}
+            title={user ? undefined : "登录后使用 AI 助手"}
+            onClick={toggleAssistant}
           >
-            <Undo2 size={17} />
+            <Sparkles size={17} className="text-emerald-400" />
+            {aiBusy ? "生成中…" : aiPending ? "AI 待确认" : "AI 助手"}
           </button>
+          <div className="hidden items-center gap-1 md:flex">{transfers(closeTool)}</div>
           <button
             type="button"
-            className="action px-2 disabled:opacity-30"
-            title="重做 (Ctrl+Y)"
-            aria-label="重做"
-            onClick={redo}
-            disabled={!future.length}
+            className="action px-2 text-sm"
+            aria-label={user ? "账号与云端" : "登录"}
+            title={user?.username ?? "登录"}
+            onClick={() => setTool("account")}
           >
-            <Redo2 size={17} />
-          </button>
-          <button
-            type="button"
-            className="action hidden px-2 md:inline-flex"
-            title={theme === "dark" ? "切换为白色背景" : "切换为黑色背景"}
-            aria-label={theme === "dark" ? "切换为白色背景" : "切换为黑色背景"}
-            onClick={toggleTheme}
-          >
-            {theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}
+            <CircleUserRound size={17} className={user ? "text-emerald-300" : ""} />
+            {user ? (
+              <span className="hidden max-w-24 truncate xl:block">{user.username}</span>
+            ) : (
+              <span className="hidden min-[420px]:inline">登录</span>
+            )}
           </button>
         </div>
-
-        <button
-          type="button"
-          className="action ml-auto hidden md:inline-flex"
-          aria-pressed={assistantOpen}
-          title={user ? undefined : "登录后使用 AI 助手"}
-          onClick={toggleAssistant}
-        >
-          <Sparkles size={17} className="text-emerald-400" />
-          {aiBusy ? "生成中…" : aiPending ? "AI 待确认" : "AI 助手"}
-        </button>
-        <div className="hidden items-center gap-2 md:flex">{transfers(closeTool)}</div>
-        <div className="ml-auto shrink-0 md:hidden">{validationButton}</div>
       </header>
       {(localOnly || offline) && (
         <div role="status" className="flex items-center justify-center gap-2 bg-amber-400/10 px-3 py-1 text-xs text-amber-300">
@@ -401,7 +404,6 @@ export function App({ localOnly }: { localOnly: boolean }) {
             <ProjectOverview
               paths={paths}
               navigate={navigate}
-              onProjects={() => setTool("projects")}
               onNew={() => setTool("new")}
               onResume={() => openProject(true)}
             />
@@ -418,12 +420,7 @@ export function App({ localOnly }: { localOnly: boolean }) {
           />
         )}
       </div>
-      <footer className="studio-footer studio-footer-bar">
-        <Package size={15} className="text-emerald-400/80" />
-        <span className="truncate font-mono text-[11px]">{namespace}</span>
-        <span className="chip ml-auto shrink-0">Bedrock {TARGET_BEDROCK_VERSION}</span>
-        {validationButton}
-      </footer>
+
       <MobileNavigation
         active={active}
         navigate={navigate}

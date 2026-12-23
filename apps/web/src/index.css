@@ -9,12 +9,13 @@
 @layer base {
   :root {
     color-scheme: dark;
-    --studio-bg: #09090b;
+    --studio-bg: #101113;
     --studio-ink: #ffffff;
-    --studio-glow: color-mix(in srgb, #34d399 7%, transparent);
+    --studio-violet: #c4b5fd;
+    --studio-rose: #fda4af;
     --studio-shadow: rgba(0, 0, 0, 0.9);
     --studio-inset: rgba(0, 0, 0, 0.4);
-    --studio-hi: rgba(255, 255, 255, 0.04);
+
   }
 
   /* ── 浅色主题：把整套色阶翻转为“浅底深字” ── */
@@ -22,18 +23,19 @@
     color-scheme: light;
     --studio-bg: #f6f7f9;
     --studio-ink: #18181b;
-    --studio-glow: color-mix(in srgb, #10b981 10%, transparent);
+    --studio-violet: #6d28d9;
+    --studio-rose: #be123c;
     --studio-shadow: rgba(15, 23, 42, 0.16);
     --studio-inset: rgba(15, 23, 42, 0.06);
-    --studio-hi: rgba(255, 255, 255, 0.9);
+
 
     --color-zinc-950: #f6f7f9;
     --color-zinc-900: #ffffff;
     --color-zinc-800: #eef0f3;
     --color-zinc-700: #e2e5ea;
     --color-zinc-600: #d1d5db;
-    --color-zinc-500: #8b8f98;
-    --color-zinc-400: #6b7280;
+    --color-zinc-500: #697382;
+    --color-zinc-400: #596374;
     --color-zinc-300: #4b5563;
     --color-zinc-200: #374151;
     --color-zinc-100: #1f2937;
@@ -108,51 +110,41 @@
 }
 
 @layer components {
-  /* ── 应用骨架：顶部与底部带环境光晕，告别纯平黑底 ── */
   .studio {
     @apply relative flex h-dvh min-w-0 flex-col overflow-hidden text-sm text-zinc-100;
-    background-color: var(--studio-bg);
-    background-image:
-      radial-gradient(60rem 32rem at 12% -8%, var(--studio-glow), transparent 70%),
-      radial-gradient(48rem 30rem at 100% 0%, color-mix(in srgb, #38bdf8 5%, transparent), transparent 70%),
-      radial-gradient(52rem 34rem at 50% 108%, color-mix(in srgb, #34d399 4%, transparent), transparent 70%);
+    background: var(--studio-bg);
   }
-
   .studio-header {
-    @apply relative flex shrink-0 items-center gap-1 border-b border-ink/6 bg-zinc-900/70 px-2 py-1.5 backdrop-blur-xl md:gap-2 md:px-5 md:py-2.5;
+    @apply flex shrink-0 items-center gap-1 border-b border-ink/8 bg-zinc-900 px-2 py-1.5 md:gap-3 md:px-4 md:py-2;
   }
-  .studio-header::after {
-    content: "";
-    @apply pointer-events-none absolute inset-x-0 -bottom-px h-px;
-    background: linear-gradient(
-      90deg,
-      transparent,
-      color-mix(in srgb, #34d399 45%, transparent) 22%,
-      color-mix(in srgb, #38bdf8 30%, transparent) 55%,
-      transparent
-    );
-  }
-
   .studio-sidebar {
-    @apply hidden h-full shrink-0 flex-col overflow-y-auto border-r border-ink/6 bg-zinc-900/45 p-2 backdrop-blur-md md:flex;
+    @apply hidden h-full shrink-0 flex-col overflow-y-auto border-r border-ink/8 bg-zinc-900 px-2 py-4 md:flex;
   }
-
-  .studio-footer-bar {
-    @apply hidden shrink-0 items-center gap-3 border-t border-ink/6 bg-zinc-900/70 px-4 text-xs text-zinc-400 backdrop-blur-xl md:flex;
+  .project-cover {
+    background: radial-gradient(ellipse at 87% 65%, #277b67 0%, transparent 48%),
+      linear-gradient(115deg, #102e2b, #184d41);
+  }
+  .project-cover::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: radial-gradient(#bafbe532 1px, transparent 1px) 0 0 / 16px 16px;
+    mask-image: linear-gradient(100deg, transparent 25%, black);
   }
 
   /* ── 按钮 ── */
   .action {
-    @apply relative inline-flex min-h-10 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3 text-sm font-medium text-zinc-300 transition-all duration-150 hover:bg-ink/7 hover:text-ink active:scale-[0.985] disabled:opacity-45;
+    @apply relative inline-flex min-h-10 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3 text-sm font-medium text-zinc-300 transition-colors duration-150 hover:bg-ink/7 hover:text-ink disabled:opacity-45;
   }
   .action[aria-pressed="true"] {
-    @apply bg-emerald-400/12 text-emerald-300 shadow-[inset_0_0_0_1px_color-mix(in_srgb,#34d399_28%,transparent)];
+    @apply bg-emerald-400/12 text-emerald-300;
   }
   .primary {
-    @apply bg-linear-to-b from-emerald-500 to-emerald-600 px-4 text-[#fff] shadow-[0_1px_0_0_rgba(255,255,255,0.18)_inset,0_6px_16px_-6px_rgba(16,185,129,0.55)] hover:from-emerald-400 hover:to-emerald-500 hover:text-[#fff] disabled:opacity-50;
+    @apply bg-emerald-700 px-4 text-white hover:bg-emerald-800 hover:text-white disabled:opacity-50;
   }
-  [data-theme="light"] .primary {
-    @apply from-emerald-700 to-emerald-800 hover:from-emerald-800 hover:to-emerald-900;
+  [data-theme="dark"] .primary {
+    @apply bg-emerald-400 text-[#062b20] hover:bg-emerald-300 hover:text-[#062b20];
   }
   .danger {
     @apply text-red-300 hover:bg-red-500/15 hover:text-red-200;
@@ -169,18 +161,10 @@
 
   /* ── 卡片与容器 ── */
   .surface {
-    @apply min-w-0 rounded-xl border border-ink/8 bg-zinc-900/70 p-4 backdrop-blur-sm sm:p-5;
-    box-shadow:
-      inset 0 1px 0 0 var(--studio-hi),
-      0 10px 30px -18px var(--studio-shadow);
+    @apply min-w-0 rounded-xl border border-ink/9 bg-zinc-900 p-4 sm:p-5;
   }
   .surface-interactive {
-    @apply transition-all duration-200 hover:-translate-y-0.5 hover:border-emerald-400/35 hover:bg-zinc-800/75;
-  }
-  .surface-interactive:hover {
-    box-shadow:
-      inset 0 1px 0 0 var(--studio-hi),
-      0 16px 34px -18px color-mix(in srgb, #10b981 35%, transparent);
+    @apply transition-colors duration-150 hover:border-emerald-400/45 hover:bg-zinc-800/70;
   }
   .page {
     @apply mx-auto w-full max-w-6xl px-4 py-5 sm:px-7 sm:py-8 lg:px-10;
@@ -277,7 +261,7 @@
   }
   .nav-item[aria-pressed="true"]::before {
     content: "";
-    @apply absolute top-1/2 left-0 h-5 w-0.5 -translate-y-1/2 rounded-full bg-emerald-400 shadow-[0_0_10px_#34d399];
+    @apply absolute top-1/2 left-0 h-5 w-0.5 -translate-y-1/2 rounded-full bg-emerald-400;
   }
 
   @media (prefers-reduced-motion: reduce) {

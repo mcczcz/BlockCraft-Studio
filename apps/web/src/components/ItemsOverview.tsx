@@ -1,9 +1,10 @@
 import { type ItemMenuCategory, VirtualFileSystem, listRegisteredItems } from "@mc-studio/bedrock";
-import { AlertTriangle, PackageOpen, Plus, Search } from "lucide-react";
+import { AlertTriangle, Ellipsis, PackageOpen, Plus, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useProjectStore } from "../store/projectStore.js";
 import { ItemArt } from "./ItemArt.js";
 import { ItemWorkshop } from "./ItemWorkshop.js";
+import { Panel } from "./Panel.js";
 import { VanillaButton } from "./VanillaPicker.js";
 
 interface ItemsOverviewProps {
@@ -27,7 +28,7 @@ const filters = [
 export function ItemsOverview({ onOpenItem, onCreateNew }: ItemsOverviewProps) {
   const snapshot = useProjectStore((state) => state.snapshot);
   const [search, setSearch] = useState("");
-  const [tool, setTool] = useState<"batch" | "gear" | "templates" | null>(null);
+  const [tool, setTool] = useState<"more" | "batch" | "gear" | "templates" | null>(null);
   const [categoryFilter, setCategoryFilter] = useState("all");
 
   const items = useMemo(() => {
@@ -51,7 +52,35 @@ export function ItemsOverview({ onOpenItem, onCreateNew }: ItemsOverviewProps) {
 
   return (
     <div className="page @container">
-      {tool && (
+      {tool === "more" && (
+        <Panel title="更多操作" layout="confirm" onClose={() => setTool(null)}>
+          <div className="grid gap-2 p-4">
+            <button
+              type="button"
+              className="action ghost-outline justify-start"
+              onClick={() => setTool("templates")}
+            >
+              个人模板
+            </button>
+            <button
+              type="button"
+              className="action ghost-outline justify-start"
+              onClick={() => setTool("gear")}
+            >
+              套装生成
+            </button>
+            <button
+              type="button"
+              className="action ghost-outline justify-start"
+              disabled={!items.length}
+              onClick={() => setTool("batch")}
+            >
+              批量修改
+            </button>
+          </div>
+        </Panel>
+      )}
+      {tool && tool !== "more" && (
         <ItemWorkshop
           mode={tool}
           items={items}
@@ -59,79 +88,62 @@ export function ItemsOverview({ onOpenItem, onCreateNew }: ItemsOverviewProps) {
           onOpen={(p) => onOpenItem(p, "gui")}
         />
       )}
-      <div className="flex flex-wrap items-center gap-2.5">
-        <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">物品库</h1>
-        <span className="chip">{items.length} 件物品</span>
-        <div className="order-last flex w-full flex-wrap gap-1 @3xl:order-none @3xl:ml-auto @3xl:w-auto">
+      <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 sm:mb-5">
+        <div className="flex flex-wrap items-baseline gap-x-2">
+          <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">物品库</h1>
+          <span className="text-sm text-zinc-400">{items.length} 件物品</span>
+        </div>
+        <button className="action primary ml-auto" type="button" onClick={onCreateNew}>
+          <Plus size={17} aria-hidden="true" />
+          新建物品
+        </button>
+        <div className="flex w-full flex-wrap gap-2 @xl:w-auto">
           <VanillaButton kind="items" onOpen={onOpenItem} />
           <button
             type="button"
             className="action ghost-outline"
-            onClick={() => setTool("templates")}
+            aria-haspopup="dialog"
+            onClick={() => setTool("more")}
           >
-            个人模板
+            <Ellipsis size={16} aria-hidden="true" />
+            更多操作
           </button>
-          <button type="button" className="action ghost-outline" onClick={() => setTool("gear")}>
-            套装生成
-          </button>
-          <button
-            type="button"
-            className="action ghost-outline"
-            disabled={!items.length}
-            onClick={() => setTool("batch")}
+        </div>
+      </div>
+      {items.length > 0 && (
+        <div className="mb-4 flex flex-wrap items-center gap-2">
+          <div className="relative min-w-0 flex-[1_1_10rem] @xl:max-w-80">
+            <Search
+              aria-hidden="true"
+              className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-zinc-400"
+              size={16}
+            />
+            <input
+              type="search"
+              aria-label="搜索物品"
+              placeholder="搜索名称或 ID"
+              className="control w-full pl-9"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
+          <select
+            aria-label="物品分类"
+            className="control shrink-0"
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value)}
           >
-            批量修改
-          </button>
+            {filters.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.label}
+              </option>
+            ))}
+          </select>
         </div>
-        <button className="action primary ml-auto @3xl:ml-0" type="button" onClick={onCreateNew}>
-          <Plus size={17} />
-          新建物品
-        </button>
-      </div>
-      <div className="my-4 flex items-center gap-2 sm:my-6">
-        <div className="hidden gap-1 rounded-xl border border-ink/8 bg-ink/[0.03] p-1 @2xl:flex">
-          {filters.map((c) => (
-            <button
-              key={c.id}
-              type="button"
-              className="action min-h-8 px-3"
-              aria-pressed={categoryFilter === c.id}
-              onClick={() => setCategoryFilter(c.id)}
-            >
-              {c.label}
-            </button>
-          ))}
-        </div>
-        <div className="relative min-w-0 flex-1 @2xl:ml-auto @2xl:max-w-64">
-          <Search
-            className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-zinc-400"
-            size={16}
-          />
-          <input
-            type="search"
-            aria-label="搜索物品"
-            placeholder="搜索名称或 ID"
-            className="control w-full bg-zinc-900 pl-9"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </div>
-        <select
-          aria-label="物品分类"
-          className="control bg-zinc-900 @2xl:hidden"
-          value={categoryFilter}
-          onChange={(e) => setCategoryFilter(e.target.value)}
-        >
-          {filters.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.label}
-            </option>
-          ))}
-        </select>
-      </div>
+      )}
       {filteredItems.length === 0 ? (
-        <div className="flex flex-col items-center gap-3 rounded-xl border border-ink/10 border-dashed bg-ink/[0.015] px-4 py-20 text-center text-zinc-400">
-          <PackageOpen size={36} className="text-zinc-500" />
+        <div className="surface flex flex-col items-center gap-2 border-dashed bg-transparent py-12 text-center text-sm text-zinc-400 shadow-none sm:py-14">
+          <PackageOpen size={28} aria-hidden="true" />
           {items.length === 0
             ? "还没有物品，点击「新建物品」选择模板。"
             : "没有匹配的物品，试试其他分类或关键词。"}
@@ -146,24 +158,26 @@ export function ItemsOverview({ onOpenItem, onCreateNew }: ItemsOverviewProps) {
                 type="button"
                 onClick={() => onOpenItem(item.path, item.parseError ? "code" : "gui")}
                 title={item.parseError || name}
-                className="group flex min-w-0 flex-col overflow-hidden rounded-xl border border-ink/8 bg-zinc-900/70 text-left shadow-[0_10px_30px_-18px_rgba(0,0,0,0.9)] transition-all duration-200 hover:-translate-y-0.5 hover:border-emerald-400/45 hover:shadow-[0_18px_36px_-20px_rgba(16,185,129,0.4)]"
+                className="surface flex flex-col overflow-hidden p-0 text-left shadow-none transition-colors hover:border-ink/20 hover:bg-ink/[0.04] sm:p-0"
               >
                 <ItemArt item={item} />
-                <span className="block w-full p-3 sm:p-4">
+                <span className="block w-full p-3">
                   <span className="flex items-center gap-2">
-                    <strong className="truncate font-semibold transition-colors group-hover:text-emerald-200 sm:text-base">
+                    <strong className="truncate text-sm font-semibold text-zinc-100 sm:text-base">
                       {name}
                     </strong>
-                    <span className="chip ml-auto hidden shrink-0 @xl:inline-flex">
+                    <span className="ml-auto hidden shrink-0 text-xs text-zinc-400 @xl:inline">
                       {CATEGORY_LABELS[item.menuCategory]}
                     </span>
                   </span>
-                  <code className="mt-1 block truncate text-xs text-zinc-500">
-                    {item.identifier}
-                  </code>
+                  {item.identifier && item.identifier !== name && (
+                    <code className="mt-1 block truncate text-xs text-zinc-400">
+                      {item.identifier}
+                    </code>
+                  )}
                   {item.parseError && (
                     <span className="mt-1 flex items-center gap-1 text-xs text-red-300">
-                      <AlertTriangle size={14} />
+                      <AlertTriangle size={14} aria-hidden="true" />
                       修复 JSON
                     </span>
                   )}

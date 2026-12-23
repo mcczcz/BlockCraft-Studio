@@ -34,7 +34,7 @@ export function TexturesWorkspace({ paths, section, navigate }: WorkspaceProps) 
       <div className="page @container">
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="text-xl font-semibold sm:text-2xl">贴图编辑器</h1>
-          <span className="text-xs text-zinc-400">{paths.length} 张</span>
+          {paths.length > 0 && <span className="text-xs text-zinc-400">{paths.length} 张</span>}
           <div className="ml-auto flex flex-wrap gap-2">
             <VanillaButton kind="textures" onOpen={() => navigate("textures", "edit")} />
             <button
@@ -55,16 +55,18 @@ export function TexturesWorkspace({ paths, section, navigate }: WorkspaceProps) 
             </button>
           </div>
         </div>
-        <input
-          type="search"
-          aria-label="搜索贴图"
-          className="control my-5 w-full bg-zinc-900"
-          value={query}
-          placeholder="搜索文件名或路径"
-          onChange={(e) => setQuery(e.target.value)}
-        />
+        {paths.length > 0 && (
+          <input
+            type="search"
+            aria-label="搜索贴图"
+            className="control my-5 w-full bg-zinc-900"
+            value={query}
+            placeholder="搜索文件名或路径"
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        )}
         {!visible.length && (
-          <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-ink/8 px-4 py-20 text-center text-zinc-400">
+          <div className="mt-5 flex flex-col items-center gap-3 rounded-xl border border-dashed border-ink/10 px-4 py-16 text-center text-zinc-400">
             <ImageIcon size={36} />
             {paths.length ? "没有匹配的 PNG 贴图。" : "新建一张透明画布，或上传 PNG 开始绘制。"}
           </div>

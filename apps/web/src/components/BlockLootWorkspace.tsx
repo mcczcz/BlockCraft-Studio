@@ -75,7 +75,7 @@ export function BlockLootWorkspace({
         <div className="page space-y-5">
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-xl font-semibold sm:text-2xl">{library}</h1>
-            <span className="chip">{paths.length} 个</span>
+            {paths.length > 0 && <span className="text-xs text-zinc-400">{paths.length} 个</span>}
             <button
               type="button"
               className="action primary ml-auto"
@@ -85,21 +85,23 @@ export function BlockLootWorkspace({
               新建{label}
             </button>
           </div>
-          <div className="relative">
-            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
-            <input
-              type="search"
-              className="control w-full bg-zinc-900 pl-9"
-              aria-label={"搜索" + label}
-              placeholder={block ? "搜索名称、ID 或路径" : "搜索文件名或掉落物 ID"}
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </div>
+          {paths.length > 0 && (
+            <div className="relative">
+              <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
+              <input
+                type="search"
+                className="control w-full bg-zinc-900 pl-9"
+                aria-label={"搜索" + label}
+                placeholder={block ? "搜索名称、ID 或路径" : "搜索文件名或掉落物 ID"}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </div>
+          )}
           {!entries.length && (
             <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-ink/10 py-20 text-zinc-400">
               <Icon size={36} />
-              {paths.length ? "没有匹配结果" : "暂无" + label + "，点击右上角新建。"}
+              {paths.length ? "没有匹配结果" : "还没有" + label + "，点击「新建" + label + "」开始。"}
             </div>
           )}
           <div className="grid gap-3 xl:grid-cols-2">

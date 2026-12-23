@@ -1,5 +1,5 @@
 import { TARGET_BEDROCK_VERSION, VirtualFileSystem, listRegisteredItems } from "@mc-studio/bedrock";
-import { ArrowRight, ChevronRight, FolderOpen, FolderPlus, History, Plus } from "lucide-react";
+import { ArrowRight, ChevronRight, FolderPlus, Plus } from "lucide-react";
 import { useMemo } from "react";
 import { useProjectStore } from "../store/projectStore.js";
 import { type Navigate, modules } from "../workspace.js";
@@ -29,7 +29,7 @@ function ProjectCover() {
     <svg
       aria-hidden="true"
       viewBox="0 0 360 240"
-      className="pointer-events-none absolute right-[-3rem] bottom-[-1rem] w-52 opacity-60 sm:right-2 sm:bottom-[-2.5rem] sm:w-80 sm:opacity-100 lg:right-8 lg:w-96"
+      className="pointer-events-none absolute top-1/2 right-[-3.5rem] w-52 -translate-y-1/2 opacity-50 @lg:right-0 @lg:w-64 @lg:opacity-100 @3xl:right-8 @3xl:w-80"
     >
       <g fill="#adffe2">
         <path d="M40 62h3v12h-3zM35 67h13v3H35zM287 27h3v12h-3zM282 32h13v3h-13z" />
@@ -64,151 +64,124 @@ function ProjectCover() {
   );
 }
 
+const libraries = modules.filter((m) => m.group === "content" || m.id === "textures");
+const accents = {
+  items: "bg-emerald-400/12 text-emerald-300",
+  blocks: "bg-sky-400/12 text-sky-300",
+  loot_tables: "bg-amber-400/12 text-amber-300",
+  recipes: "bg-violet-400/12 text-[var(--studio-violet)]",
+  textures: "bg-rose-400/12 text-[var(--studio-rose)]",
+};
+
 interface OverviewProps {
   paths: string[];
   navigate: Navigate;
-  onProjects: () => void;
   onNew: () => void;
   onResume: () => void;
 }
 
-export function ProjectOverview({ paths, navigate, onProjects, onNew, onResume }: OverviewProps) {
-  const { projectName, namespace, snapshot, selectFile, selectedPath, references } =
-    useProjectStore();
+export function ProjectOverview({ paths, navigate, onNew, onResume }: OverviewProps) {
+  const { projectName, namespace, snapshot, selectFile, selectedPath } = useProjectStore();
   const icon = snapshot.files["RP/pack_icon.png"] ?? snapshot.files["BP/pack_icon.png"];
-  const items = useMemo(
-    () => listRegisteredItems(VirtualFileSystem.fromSnapshot(snapshot)).slice(0, 4),
+  const allItems = useMemo(
+    () => listRegisteredItems(VirtualFileSystem.fromSnapshot(snapshot)),
     [snapshot],
   );
+  const items = allItems.slice(0, 4);
+  const selected = selectedPath && snapshot.files[selectedPath] ? selectedPath : null;
+  const lastItem = allItems.find((item) => item.path === selected);
+  const resumeName = lastItem?.displayNameZh || lastItem?.displayNameEn || selected?.split("/").pop();
   return (
     <div className="min-w-0 flex-1 overflow-y-auto">
-      <div className="page space-y-6">
-        <div className="flex flex-wrap items-center gap-2">
-          <button type="button" onClick={onProjects} className="action ghost-outline">
-            <FolderOpen size={17} />
-            项目管理
-          </button>
-          <button type="button" onClick={onNew} className="action ghost-outline">
-            <FolderPlus size={17} />
-            新建项目
-          </button>
-          {selectedPath && (
-            <button
-              type="button"
-              title={selectedPath}
-              onClick={onResume}
-              className="action min-w-0 max-w-full text-emerald-300 sm:ml-auto"
-            >
-              <History size={16} />
-              继续编辑
-              <span className="max-w-36 truncate text-xs text-zinc-400">
-                {selectedPath.split("/").pop()}
-              </span>
-            </button>
-          )}
-        </div>
-        <section className="relative isolate overflow-hidden rounded-2xl border border-emerald-400/20 bg-linear-to-br from-[#1b4337] via-[#122d2c] to-[#141820] p-5 shadow-[0_1px_0_0_rgba(255,255,255,0.08)_inset,0_24px_60px_-28px_rgba(16,185,129,0.45)] sm:p-8">
-          <div className="absolute inset-0 bg-[radial-gradient(#90d8c51c_1px,transparent_1px)] bg-size-[16px_16px]" />
-          <div className="pointer-events-none absolute -top-24 -left-20 size-72 rounded-full bg-emerald-400/15 blur-3xl" />
+      <div className="page @container space-y-7">
+        <section className="project-cover relative isolate overflow-hidden rounded-2xl px-5 py-6 text-white @lg:p-8">
           <ProjectCover />
-          <div className="relative w-2/3 sm:w-[57%]">
-            <div className="flex items-center gap-2 text-xs font-medium tracking-widest text-[#a7f3d0]">
-              {icon?.kind === "binary" && (
-                <img
-                  className="size-10 rounded-lg object-contain shadow-[0_0_0_1px_rgba(255,255,255,0.12)] [image-rendering:pixelated]"
-                  src={"data:image/png;base64," + icon.base64}
-                  alt="包图标"
-                />
-              )}
-              项目概览
+          <div className="relative flex items-center gap-3 pr-10 @sm:pr-24 @lg:pr-52 @3xl:pr-80">
+            {icon?.kind === "binary" && (
+              <img className="size-12 shrink-0 rounded-lg object-contain [image-rendering:pixelated]"
+                src={"data:image/png;base64," + icon.base64} alt="" />
+            )}
+            <div className="min-w-0">
+              <h1 className="truncate text-2xl font-semibold tracking-tight @lg:text-3xl" title={projectName}>
+                {projectName}
+              </h1>
+              <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#c2ded6]">
+                <code className="max-w-full truncate" title={namespace}>{namespace}</code>
+                <span>Bedrock {TARGET_BEDROCK_VERSION}</span>
+              </div>
             </div>
-            <h1
-              className="mt-2 truncate bg-linear-to-b from-white to-emerald-100/80 bg-clip-text text-2xl font-semibold tracking-tight text-transparent sm:text-3xl"
-              title={projectName}
-            >
-              {projectName}
-            </h1>
-            <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-              <code
-                className="max-w-full truncate rounded-full border border-white/15 bg-white/10 px-2 py-0.5 font-mono text-[11px] text-white/80"
-                title={namespace}
-              >
-                {namespace}
-              </code>
-              <span className="rounded-full border border-white/15 bg-white/10 px-2 py-0.5 text-[11px] text-white/80">
-                Bedrock {TARGET_BEDROCK_VERSION}
-              </span>
-            </div>
+          </div>
+          <div className="relative mt-6 flex flex-wrap items-center gap-2 @lg:pr-48 @3xl:pr-72">
             <button
               type="button"
-              className="action primary mt-5"
-              onClick={() => navigate("items", "create")}
+              className="action max-w-full gap-2 bg-[#a0f3d2] px-4 font-semibold text-[#0e382d] hover:bg-[#c2ffe6] hover:text-[#0e382d]"
+              title={selected ?? undefined}
+              onClick={selected ? onResume : () => navigate("items", "create")}
             >
-              <Plus size={18} />
-              新建物品
+              {selected ? <ArrowRight size={17} /> : <Plus size={17} />}
+              {selected ? "继续编辑" : "新建物品"}
+              {selected && <span className="min-w-0 max-w-32 truncate border-l border-black/20 pl-2 text-xs font-normal">{resumeName}</span>}
+            </button>
+            <button type="button" onClick={onNew} className="action bg-white/10 text-white hover:bg-white/20 hover:text-white">
+              <FolderPlus size={16} />新建项目
             </button>
           </div>
         </section>
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {modules.map(({ id, label, icon: Icon, matches }) => (
-            <button
-              key={id}
-              type="button"
-              className="surface surface-interactive group flex items-center gap-3 p-3 text-left sm:p-4"
-              onClick={() => navigate(id)}
-            >
-              <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-linear-to-br from-emerald-400/18 to-emerald-500/5 text-emerald-300 shadow-[inset_0_0_0_1px_rgba(52,211,153,0.2)] transition-transform duration-200 group-hover:scale-105">
-                <Icon size={20} />
-              </span>
-              <span className="font-medium">{label}</span>
-              <span className="ml-auto rounded-full bg-ink/[0.05] px-2 py-0.5 text-xs tabular-nums text-zinc-400">
-                {id === "references"
-                  ? Array.from(references.nodes.values()).reduce(
-                      (count, r) => count + r.outgoing.length,
-                      0,
-                    )
-                  : paths.filter(matches).length}
-              </span>
-              <ChevronRight
-                size={16}
-                className="text-zinc-500 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-emerald-400"
-              />
-            </button>
-          ))}
-        </div>
-        {items.length > 0 && (
-          <section>
-            <div className="mb-3 flex items-center justify-between">
-              <h2 className="text-lg font-semibold">物品预览</h2>
-              <button
-                type="button"
-                className="action text-emerald-300"
-                onClick={() => navigate("items")}
-              >
-                进入物品库
-                <ArrowRight size={16} />
-              </button>
-            </div>
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-              {items.map((item) => (
-                <button
-                  key={item.path}
-                  type="button"
-                  className="group min-w-0 overflow-hidden rounded-xl border border-ink/8 bg-zinc-900/70 text-left shadow-[0_10px_30px_-18px_rgba(0,0,0,0.9)] transition-all duration-200 hover:-translate-y-0.5 hover:border-emerald-400/45 hover:shadow-[0_18px_36px_-20px_rgba(16,185,129,0.4)]"
-                  onClick={() => {
-                    selectFile(item.path);
-                    navigate("items", item.parseError ? "code" : "edit");
-                  }}
-                >
-                  <ItemArt item={item} />
-                  <span className="block truncate p-3 font-medium transition-colors group-hover:text-emerald-200">
-                    {item.displayNameZh || item.displayNameEn || item.identifier}
-                  </span>
-                </button>
-              ))}
+        <div className={items.length ? "grid items-start gap-7 @3xl:grid-cols-[1.1fr_1fr]" : ""}>
+          <section className="min-w-0">
+            <h2 className="mb-3 text-base font-semibold">项目内容</h2>
+            <div className="divide-y divide-ink/7 overflow-hidden rounded-xl border border-ink/9 bg-zinc-900">
+              {libraries.map(({ id, label, icon: Icon, matches }) => {
+                const name = id === "textures" ? "贴图" : label;
+                const count = paths.filter(matches).length;
+                return (
+                  <div key={id} className="flex items-center gap-2 px-2 py-1.5 @lg:px-3">
+                    <button type="button" onClick={() => navigate(id)}
+                      className="action min-w-0 flex-1 justify-start gap-2 px-1 py-2 @sm:gap-3 @sm:px-2">
+                      <span className={`grid size-9 shrink-0 place-items-center rounded-lg ${accents[id]}`}>
+                        <Icon size={19} />
+                      </span>
+                      <span className="font-medium text-zinc-100">{name}</span>
+                      {count > 0 && <span className="min-w-0 truncate text-xs tabular-nums text-zinc-400">{count}</span>}
+                      <ChevronRight className="ml-auto hidden text-zinc-400 @sm:block" size={16} />
+                    </button>
+                    <button type="button" className="action gap-1 px-3 text-emerald-300"
+                      aria-label={"新建" + name} onClick={() => navigate(id, "create")}>
+                      <Plus size={16} />新建
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           </section>
-        )}
+          {items.length > 0 && (
+            <section className="min-w-0">
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <h2 className="text-base font-semibold">物品预览</h2>
+                {allItems.length > items.length && (
+                  <button type="button" className="inline-flex items-center gap-1 text-xs text-emerald-300 hover:underline" onClick={() => navigate("items")}>
+                    全部物品 <ArrowRight size={14} />
+                  </button>
+                )}
+              </div>
+              <div className="grid grid-cols-2 gap-3 @lg:grid-cols-4 @3xl:grid-cols-2">
+                {items.map((item) => (
+                  <button key={item.path} type="button" title={item.identifier}
+                    className="surface-interactive min-w-0 overflow-hidden rounded-xl border border-ink/9 bg-zinc-900 text-left [&_.item-art]:h-28"
+                    onClick={() => {
+                      selectFile(item.path);
+                      navigate("items", item.parseError ? "code" : "edit");
+                    }}>
+                    <ItemArt item={item} />
+                    <span className="block truncate px-3 py-2.5 font-medium">
+                      {item.displayNameZh || item.displayNameEn || item.identifier}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+        </div>
       </div>
     </div>
   );
