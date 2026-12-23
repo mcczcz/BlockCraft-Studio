@@ -1,8 +1,12 @@
-import { Trash2 } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
+import { useState } from "react";
 import { useProjectStore } from "../store/projectStore.js";
+import { ComponentOptions } from "./ComponentOptions.js";
 import { Field, NumberField } from "./DefinitionForm.js";
+import { Panel } from "./Panel.js";
 import { type Row, isRow, rows, tablePaths } from "./blockLoot.js";
 import type { EntityKind } from "./entity.js";
+import { entityCatalog } from "./entityCatalog.js";
 
 type FieldSpec = {
   label: string;
@@ -71,6 +75,52 @@ const filters: Record<string, Spec> = {
   spawns_on_block_filter: { label: "允许的地面方块", initial: ["minecraft:grass_block"] },
   spawns_on_block_prevented_filter: { label: "排除的地面方块", initial: ["minecraft:bedrock"] },
 };
+
+function ComponentPicker({ value, hasLoot, add, close }: {
+  value: Row;
+  hasLoot: boolean;
+  add: (key: string) => void;
+  close: () => void;
+}) {
+  const [search, setSearch] = useState("");
+  const [category, setCategory] = useState("全部");
+  const entries = Object.entries(entityCatalog).filter(([key, spec]) => {
+    const group = key.startsWith("behavior.") ? "AI 行为" : key.startsWith("on_") ? "事件触发器" : "普通组件";
+    return (category === "全部" || group === category) &&
+      ("minecraft:" + key + " " + spec.label).toLowerCase().includes(search.trim().toLowerCase());
+  });
+  return (
+    <Panel title={`添加实体组件 · ${entries.length}`} layout="picker" onClose={close}>
+      <div className="sticky top-0 z-10 space-y-3 bg-zinc-900 p-4">
+        <input className="control w-full" type="search" aria-label="搜索实体组件"
+          placeholder="搜索中文名称或组件 ID" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <div className="flex flex-wrap gap-2">
+          {["全部", "普通组件", "AI 行为", "事件触发器"].map((group) => (
+            <button key={group} type="button" aria-pressed={category === group}
+              className={category === group ? "action primary" : "action ghost-outline"}
+              onClick={() => setCategory(group)}>{group}</button>
+          ))}
+        </div>
+      </div>
+      <div className="grid gap-2 px-4 pb-4 sm:grid-cols-2">
+        {entries.map(([key, spec]) => {
+          const id = "minecraft:" + key;
+          const reason = Object.hasOwn(value, id) ? "已添加" : key === "loot" && !hasLoot ? "请先创建战利品表" : "";
+          return (
+            <button key={id} type="button" disabled={!!reason}
+              className="rounded-xl border border-ink/10 p-3 text-left hover:border-emerald-400/50 disabled:opacity-50"
+              onClick={() => add(key)}>
+              <strong className="font-medium">{spec.label}</strong>
+              {reason && <span className="chip ml-2">{reason}</span>}
+              <code className="mt-1 block break-all text-xs text-zinc-400">{id}</code>
+            </button>
+          );
+        })}
+        {!entries.length && <p className="text-sm text-zinc-400">没有匹配的组件。</p>}
+      </div>
+    </Panel>
+  );
+}
 
 function initialValue(spec: Spec) {
   return spec.initial ?? Object.fromEntries(
@@ -178,38 +228,45 @@ export function EntityFields({ kind, value, change, code }: {
   code: () => void;
 }) {
   const snapshot = useProjectStore((s) => s.snapshot);
+  const [picking, setPicking] = useState(false);
   const entity = kind === "entities";
   const tables = entity ? tablePaths(snapshot).map((path) => path.slice(3)) : [];
   const catalog = entity ? components : filters;
   const label = entity ? "组件" : "生成条件";
-  const available = Object.entries(catalog).filter(([key]) => !Object.hasOwn(value, `minecraft:${key}`));
+  const available = Object.entries(filters).filter(([key]) => !Object.hasOwn(value, `minecraft:${key}`));
+  function add(key: string) {
+    const spec = catalog[key] ?? entityCatalog[key];
+    if (!spec) return;
+    const initial = key === "loot" ? { table: tables[0] } : initialValue(spec);
+    change({ ...value, [`minecraft:${key}`]: initial });
+    setPicking(false);
+  }
   return (
     <>
-      <select className="control w-full" aria-label={`添加${label}`} value="" disabled={!available.length}
-        onChange={(e) => {
-          const key = e.target.value;
-          const spec = catalog[key];
-          if (spec) {
-            const initial = key === "loot" ? { table: tables[0] } : initialValue(spec);
-            change({ ...value, [`minecraft:${key}`]: initial });
-          }
-        }}>
-        <option value="" disabled>＋ 添加{label}</option>
-        {available.map(([key, spec]) => (
-          <option key={key} value={key} disabled={key === "loot" && !tables.length}>
-            {spec.label} · {key}{key === "loot" && !tables.length ? "（请先创建战利品表）" : ""}
-          </option>
-        ))}
-      </select>
+      {entity ? (
+        <button type="button" className="action primary" onClick={() => setPicking(true)}>
+          <Plus size={16} />添加组件
+        </button>
+      ) : (
+        <select className="control w-full" aria-label="添加生成条件" value="" disabled={!available.length}
+          onChange={(e) => add(e.target.value)}>
+          <option value="" disabled>＋ 添加生成条件</option>
+          {available.map(([key, spec]) => (
+            <option key={key} value={key}>{spec.label} · {key}</option>
+          ))}
+        </select>
+      )}
+      {picking && <ComponentPicker value={value} hasLoot={!!tables.length} add={add} close={() => setPicking(false)} />}
       {Object.entries(value).map(([id, data]) => {
         const key = id.startsWith("minecraft:") ? id.slice(10) : "";
         const spec = Object.hasOwn(catalog, key) ? catalog[key] : undefined;
+        const definition = entity && Object.hasOwn(entityCatalog, key) ? entityCatalog[key] : undefined;
         const set = (next: unknown) => change({ ...value, [id]: next });
         return (
           <div key={id} className="space-y-3 border-t border-ink/8 pt-3">
             <div className="flex items-center gap-2">
               <div className="min-w-0 flex-1">
-                <h4 className="text-sm font-medium">{spec?.label ?? `其他${label}`}</h4>
+                <h4 className="text-sm font-medium">{spec?.label ?? definition?.label ?? `其他${label}`}</h4>
                 <code className="block break-all text-xs text-zinc-400">{id}</code>
               </div>
               <button className="action danger px-2" type="button" aria-label={`移除 ${id}`}
@@ -228,6 +285,11 @@ export function EntityFields({ kind, value, change, code }: {
               ) : !entity && key === "herd" && spec && rows(data) && data.length ? (
                 data.map((herd, index) => <FieldSet key={index} spec={spec} value={herd}
                   change={(next) => set(data.map((entry, i) => i === index ? next : entry))} />)
+              ) : definition && isRow(data) ? (
+                <>
+                  {spec?.fields && <FieldSet spec={spec} value={data} change={set} />}
+                  <ComponentOptions id={id} spec={definition} value={data} change={set} handled={spec?.fields} />
+                </>
               ) : spec?.fields && isRow(data) ? <FieldSet spec={spec} value={data} change={set} />
               : spec && isRow(data) && !Object.keys(data).length ? <span className="chip">已启用</span>
               : <button className="action text-xs text-emerald-300" type="button" onClick={code}>在 JSON 中编辑</button>}

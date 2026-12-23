@@ -3,6 +3,8 @@ import { useState } from "react";
 import { useProjectStore } from "../store/projectStore.js";
 import type { Navigate } from "../workspace.js";
 import { BlockTexture } from "./BlockTexture.js";
+import { ComponentOptions } from "./ComponentOptions.js";
+import { blockCatalog } from "./blockCatalog.js";
 import { CreateDefinition, Field, NumberField } from "./DefinitionForm.js";
 import { Panel } from "./Panel.js";
 import {
@@ -59,6 +61,7 @@ const catalog: Record<
     initial: { catch_chance_modifier: 5, destroy_chance_modifier: 20 },
   },
   "minecraft:replaceable": { label: "允许替换", initial: {} },
+  ...blockCatalog,
 };
 const dedicated = new Set([
   "minecraft:geometry",
@@ -74,6 +77,9 @@ function ComponentField({
   code,
 }: { id: string; value: unknown; change: (v: unknown) => void; code: () => void }) {
   const spec = catalog[id];
+  const definition = blockCatalog[id];
+  if (definition && isRow(value))
+    return <ComponentOptions id={id} spec={definition} value={value} change={change} block />;
   if (spec && typeof value === "number" && typeof spec.initial === "number")
     return (
       <NumberField

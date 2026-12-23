@@ -135,6 +135,7 @@ const initial: Record<string, unknown> = {
   },
   use_on: "minecraft:stone",
   dispense_on: "minecraft:stone",
+  plant_at: "minecraft:farmland",
 };
 function idInput(value: unknown, set: (s: string) => void, kind: string, label: string) {
   return (
@@ -562,7 +563,7 @@ export function ItemRules({
                   onChange={(e) => replace(e.target.value)}
                 />
               ) : (
-                <BlockChoice value={entry} set={replace} allowTag />
+                <BlockChoice value={entry} set={replace} allowTag={key !== "plant_at"} />
               )}
             </div>
             <button

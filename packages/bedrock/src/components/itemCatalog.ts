@@ -532,6 +532,18 @@ export const ITEM_COMPONENT_CATALOG: readonly BedrockComponentSpec[] = [
     ],
   },
   {
+    id: "minecraft:seed",
+    label: "种子",
+    category: "behavior",
+    valueMode: "object",
+    summary: "使用种子种下指定作物。未指定种植方块时，按默认耕地规则判断。",
+    defaultValue: { crop_result: "minecraft:wheat" },
+    fields: [
+      field("crop_result", "作物方块", "block", "种下后生成的方块 ID。"),
+      field("plant_at", "种植方块", "rules", "允许种植或附着的方块 ID，可添加多个。"),
+    ],
+  },
+  {
     id: "minecraft:tags",
     label: "物品标签",
     category: "basic",

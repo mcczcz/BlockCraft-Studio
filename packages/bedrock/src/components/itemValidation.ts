@@ -20,6 +20,7 @@ const required: Record<string, string[]> = {
   "minecraft:durability_sensor": ["durability_thresholds"],
   "minecraft:enchantable": ["slot", "value"],
   "minecraft:projectile": ["projectile_entity"],
+  "minecraft:seed": ["crop_result"],
   "minecraft:wearable": ["slot"],
 };
 const dependencies: Record<string, string[]> = {
@@ -171,6 +172,8 @@ export function checkItemComponents(path: string, components: Data, issues: Vali
         case "allowed_items":
         case "banned_items":
           return descriptor(row, at);
+        case "plant_at":
+          return identifier(row, at);
         case "use_on":
         case "dispense_on":
           return descriptor(row, at, true);

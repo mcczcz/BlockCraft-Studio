@@ -84,7 +84,7 @@ function writeFieldValue(
       ].includes(field.key)) ||
     (Array.isArray(nextFieldValue) &&
       !nextFieldValue.length &&
-      ["use_on", "dispense_on", "allowed_items", "banned_items"].includes(field.key))
+      ["use_on", "dispense_on", "plant_at", "allowed_items", "banned_items"].includes(field.key))
   )
     delete base[field.key];
   else base[field.key] = nextFieldValue;
