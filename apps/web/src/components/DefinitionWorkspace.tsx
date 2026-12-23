@@ -7,6 +7,8 @@ import { BlockGuiEditor } from "./BlockGuiEditor.js";
 import { CreateDefinition } from "./DefinitionForm.js";
 import { CreateEntity, EntityGuiEditor } from "./EntityGuiEditor.js";
 import { entityFiles, entityInfo } from "./entity.js";
+import { CreateFeature, FeatureGuiEditor } from "./FeatureGuiEditor.js";
+import { featureFiles, featureInfo } from "./feature.js";
 import { FileContent } from "./FileContent.js";
 import { LootGuiEditor } from "./LootGuiEditor.js";
 import { EditorAI } from "./assistant/EditorAI.js";
@@ -32,7 +34,8 @@ export function DefinitionWorkspace({
   const [search, setSearch] = useState("");
   const { id, label, icon: Icon } = module;
   const entity = id === "entities" || id === "spawn_rules";
-  if (!entity && id !== "blocks" && id !== "loot_tables") throw new Error("未知编辑器");
+  const feature = id === "features" || id === "feature_rules";
+  if (!entity && !feature && id !== "blocks" && id !== "loot_tables") throw new Error("未知编辑器");
   const block = id === "blocks";
   const library = label + "库";
   const path =
@@ -45,8 +48,8 @@ export function DefinitionWorkspace({
   }
   const info = (file: string) => {
     const doc = readJson(snapshot, file);
-    if (entity) {
-      const { identifier, detail, valid } = entityInfo(doc, id);
+    if (entity || feature) {
+      const { identifier, detail, valid } = feature ? featureInfo(doc, id) : entityInfo(doc, id);
       return {
         file,
         doc,
@@ -109,7 +112,10 @@ export function DefinitionWorkspace({
           </div>
           {paths.length > 0 && (
             <div className="relative">
-              <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
+              <Search
+                size={16}
+                className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400"
+              />
               <input
                 type="search"
                 className="control w-full bg-zinc-900 pl-9"
@@ -123,7 +129,9 @@ export function DefinitionWorkspace({
           {!entries.length && (
             <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-ink/10 py-20 text-zinc-400">
               <Icon size={36} />
-              {paths.length ? "没有匹配结果" : "还没有" + label + "，点击「新建" + label + "」开始。"}
+              {paths.length
+                ? "没有匹配结果"
+                : "还没有" + label + "，点击「新建" + label + "」开始。"}
             </div>
           )}
           <div className="grid gap-3 xl:grid-cols-2">
@@ -165,7 +173,9 @@ export function DefinitionWorkspace({
           </div>
         </div>
         {section === "create" &&
-          (entity ? (
+          (feature ? (
+            <CreateFeature kind={id} {...createProps} />
+          ) : entity ? (
             <CreateEntity kind={id} {...createProps} />
           ) : (
             <CreateDefinition kind={id} {...createProps} />
@@ -176,13 +186,17 @@ export function DefinitionWorkspace({
   const gui = section === "edit";
   const { doc, valid, title } = info(path);
   function remove() {
-    const links = entity
-      ? entityFiles(snapshot, id === "entities" ? "spawn_rules" : "entities").filter(
-          (entry) => entry.identifier === title,
-        ).length
-      : block
-        ? (references.byPath.get(path)?.[0]?.incoming.length ?? 0)
-        : linkedBlocks(snapshot, path).length;
+    const links = feature
+      ? id === "features"
+        ? featureFiles(snapshot).filter((entry) => entry.targets.includes(title)).length
+        : 0
+      : entity
+        ? entityFiles(snapshot, id === "entities" ? "spawn_rules" : "entities").filter(
+            (entry) => entry.identifier === title,
+          ).length
+        : block
+          ? (references.byPath.get(path)?.[0]?.incoming.length ?? 0)
+          : linkedBlocks(snapshot, path).length;
     if (
       !window.confirm(
         "确定删除 " +
@@ -239,7 +253,7 @@ export function DefinitionWorkspace({
               JSON
             </button>
           </div>
-          <EditorAI kind={entity ? "file" : block ? "block" : "loot"} path={path} />
+          <EditorAI kind={entity || feature ? "file" : block ? "block" : "loot"} path={path} />
           <button
             type="button"
             className="action danger"
@@ -258,11 +272,13 @@ export function DefinitionWorkspace({
             <p className="text-amber-300">
               {!doc
                 ? "无法解析 JSON。"
-                : entity
-                  ? `请检查 ${entityInfo(doc, id).root} 的标识符和${id === "entities" ? "组件" : "生成条件"}结构。`
-                  : block
-                    ? "请检查 minecraft:block 的标识符和组件结构。"
-                    : "请检查 pools 数组和各奖池的 entries 数组。"}
+                : feature
+                  ? "请检查地物类型、description.identifier 和生成条件结构。"
+                  : entity
+                    ? `请检查 ${entityInfo(doc, id).root} 的标识符和${id === "entities" ? "组件" : "生成条件"}结构。`
+                    : block
+                      ? "请检查 minecraft:block 的标识符和组件结构。"
+                      : "请检查 pools 数组和各奖池的 entries 数组。"}
             </p>
             <button
               type="button"
@@ -275,7 +291,9 @@ export function DefinitionWorkspace({
           </div>
         ) : (
           <div className="h-full overflow-y-auto">
-            {entity ? (
+            {feature ? (
+              <FeatureGuiEditor kind={id} doc={doc} path={path} save={save} navigate={navigate} />
+            ) : entity ? (
               <EntityGuiEditor kind={id} doc={doc} path={path} save={save} navigate={navigate} />
             ) : block ? (
               <BlockGuiEditor doc={doc} path={path} save={save} navigate={navigate} />

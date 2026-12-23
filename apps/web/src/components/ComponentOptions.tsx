@@ -128,7 +128,7 @@ const labels: Record<string, string> = {
   outside_range: "离开距离",
 };
 
-function JsonField({
+export function JsonField({
   label,
   value,
   change,

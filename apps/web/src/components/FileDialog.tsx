@@ -28,6 +28,8 @@ const commonDirs = [
   "BP/blocks",
   "BP/entities",
   "BP/spawn_rules",
+  "BP/features",
+  "BP/feature_rules",
   "BP/recipes",
   "BP/loot_tables",
   "BP/functions",

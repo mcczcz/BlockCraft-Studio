@@ -5,6 +5,8 @@ import {
   FolderClosed,
   Egg,
   Gift,
+  Trees,
+  MapPinned,
   PawPrint,
   Grid3X3,
   Images,
@@ -16,6 +18,7 @@ import { ReferencesWorkspace } from "./components/ReferencesWorkspace.js";
 import type { ComponentType } from "react";
 import { DefinitionWorkspace } from "./components/DefinitionWorkspace.js";
 import { entityPaths } from "./components/entity.js";
+import { featurePaths } from "./components/feature.js";
 import { FilesWorkspace } from "./components/FilesWorkspace.js";
 import { ItemsWorkspace } from "./components/ItemsWorkspace.js";
 import { RecipesWorkspace } from "./components/RecipesWorkspace.js";
@@ -78,6 +81,22 @@ export const modules = [
     label: "实体生成规则",
     icon: Egg,
     matches: entityPaths.spawn_rules,
+    View: DefinitionWorkspace,
+  },
+  {
+    id: "features",
+    group: "content",
+    label: "地物",
+    icon: Trees,
+    matches: featurePaths.features,
+    View: DefinitionWorkspace,
+  },
+  {
+    id: "feature_rules",
+    group: "content",
+    label: "地物生成规则",
+    icon: MapPinned,
+    matches: featurePaths.feature_rules,
     View: DefinitionWorkspace,
   },
   {
