@@ -1,0 +1,380 @@
+import { listRegisteredItems, VirtualFileSystem } from "@mc-studio/bedrock";
+import {
+  ArrowLeft,
+  Code2,
+  Ellipsis,
+  FolderClosed,
+  Network,
+  Pencil,
+  Plus,
+  Search,
+  SlidersHorizontal,
+  Trash2,
+} from "lucide-react";
+import { type ReactNode, useState } from "react";
+import { useProjectStore } from "../store/projectStore.js";
+import type { Navigate } from "../workspace.js";
+import { ItemWorkshop } from "./ItemWorkshop.js";
+import { Panel } from "./Panel.js";
+import { EditorAI } from "./assistant/EditorAI.js";
+import { labels, resourceImpact, type LibraryId } from "./resourceImpact.js";
+
+type Library = { kind: LibraryId; navigate: Navigate };
+type Resource = Library & { path: string; title: string };
+
+export function LibraryHeader({
+  kind,
+  navigate,
+  count,
+  query,
+  setQuery,
+  placeholder,
+  filter,
+  children,
+}: Library & {
+  count: number;
+  query: string;
+  setQuery: (value: string) => void;
+  placeholder?: string;
+  filter?: ReactNode;
+  children?: ReactNode;
+}) {
+  const label = labels[kind];
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <h1 className="text-xl font-semibold sm:text-2xl">{label}库</h1>
+        <span className="chip tabular-nums">{count}</span>
+        <button
+          type="button"
+          className="action primary ml-auto"
+          onClick={() => navigate(kind, "create")}
+        >
+          <Plus size={17} />
+          新建{label}
+        </button>
+        {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
+      </div>
+      {count > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative min-w-0 flex-[1_1_12rem]">
+            <Search
+              size={16}
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400"
+            />
+            <input
+              type="search"
+              className="control w-full bg-zinc-900 pl-9"
+              aria-label={"搜索" + label}
+              placeholder={placeholder ?? "搜索名称、ID 或路径"}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </div>
+          {filter}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function ResourceCard({
+  children,
+  valid = true,
+  ...resource
+}: Resource & {
+  children: ReactNode;
+  valid?: boolean;
+}) {
+  const { path, kind, navigate, title } = resource;
+  const selectFile = useProjectStore((s) => s.selectFile);
+  function open(mode: "edit" | "code") {
+    selectFile(path);
+    navigate(kind, mode);
+  }
+  return (
+    <div className="surface-interactive flex min-w-0 flex-col overflow-hidden rounded-xl border border-ink/9 bg-zinc-900">
+      <button
+        type="button"
+        title={path}
+        className="block w-full min-w-0 flex-1 text-left"
+        aria-label={(valid ? "编辑 " : "编辑 JSON ") + title}
+        onClick={() => open(valid ? "edit" : "code")}
+      >
+        {children}
+      </button>
+      <div className="@container flex flex-wrap items-center gap-0.5 border-t border-ink/8 px-1 py-0.5">
+        {valid && (
+          <button
+            type="button"
+            className="action min-h-8 gap-1 px-2 text-xs text-emerald-300"
+            aria-label={"编辑 " + path}
+            title="编辑"
+            onClick={() => open("edit")}
+          >
+            <Pencil size={14} />
+            <span className="hidden @[12rem]:inline">编辑</span>
+          </button>
+        )}
+        {kind !== "textures" && (
+          <button
+            type="button"
+            className="action min-h-8 gap-1 px-2 text-xs"
+            title="编辑 JSON"
+            aria-label={"编辑 JSON " + path}
+            onClick={() => open("code")}
+          >
+            <Code2 size={15} />
+            <span className="hidden @[12rem]:inline">JSON</span>
+          </button>
+        )}
+        <div className="ml-auto">
+          <ResourceMenu {...resource} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function ResourceEditorHeader({
+  gui,
+  subtitle,
+  ...resource
+}: Resource & { gui: boolean; subtitle?: string }) {
+  const { kind, title, path, navigate } = resource;
+  const ai =
+    kind === "items"
+      ? "item"
+      : kind === "blocks"
+        ? "block"
+        : kind === "loot_tables"
+          ? "loot"
+          : kind === "recipes"
+            ? "recipe"
+            : "file";
+  return (
+    <div className="border-b border-ink/8">
+      <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-2 px-3 py-2 sm:px-7 sm:py-4 lg:px-10">
+        <button
+          type="button"
+          className="action px-2"
+          aria-label={"返回" + labels[kind] + "库"}
+          onClick={() => navigate(kind)}
+        >
+          <ArrowLeft size={18} />
+          <span className="hidden sm:inline">{labels[kind]}库</span>
+        </button>
+        <div className="min-w-0 flex-1 sm:border-l sm:border-ink/8 sm:pl-5">
+          <h1 className="truncate font-semibold sm:text-lg" title={title}>
+            {title}
+          </h1>
+          <code className="block truncate text-xs text-zinc-400" title={path}>
+            {subtitle || path}
+          </code>
+        </div>
+        <div className="order-last flex w-full gap-1 rounded-xl bg-zinc-900 p-1 sm:order-none sm:w-auto">
+          <button
+            type="button"
+            aria-pressed={gui}
+            className="action flex-1"
+            onClick={() => navigate(kind, "edit")}
+          >
+            <SlidersHorizontal size={16} />
+            可视化
+          </button>
+          <button
+            type="button"
+            aria-pressed={!gui}
+            className="action flex-1"
+            onClick={() => navigate(kind, "code")}
+          >
+            <Code2 size={16} />
+            JSON
+          </button>
+        </div>
+        <EditorAI kind={ai} path={path} />
+        <ResourceMenu key={path} {...resource} />
+      </div>
+    </div>
+  );
+}
+
+function ResourceMenu(resource: Resource) {
+  const [open, setOpen] = useState(false);
+  const label = labels[resource.kind] + "操作";
+  return (
+    <>
+      <button
+        type="button"
+        className="action min-h-8 px-2"
+        aria-label={label + " " + resource.path}
+        title={label}
+        aria-haspopup="dialog"
+        onClick={() => setOpen(true)}
+      >
+        <Ellipsis size={17} />
+      </button>
+      {open && <ResourceDialog {...resource} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+function ResourceDialog({
+  kind,
+  path,
+  title,
+  navigate,
+  onClose,
+}: Resource & { onClose: () => void }) {
+  const [mode, setMode] = useState<"menu" | "delete" | "copy" | "save">("menu");
+  const {
+    snapshot,
+    references,
+    selectFile,
+    selectedPath,
+    removeItem,
+    removeRecipe,
+    applySnapshot,
+  } = useProjectStore();
+  const label = labels[kind];
+  function go(target: "references" | "files" | "items", file = path) {
+    onClose();
+    selectFile(file);
+    navigate(target, "edit");
+  }
+  if (mode === "copy" || mode === "save") {
+    const items = listRegisteredItems(VirtualFileSystem.fromSnapshot(snapshot));
+    return (
+      <ItemWorkshop
+        mode={mode}
+        items={items}
+        selected={items.find((item) => item.path === path)}
+        onClose={onClose}
+        onOpen={(file) => go("items", file)}
+      />
+    );
+  }
+  const nodes = references.byPath.get(path);
+  const uses = nodes?.reduce(
+    (sum, node) => sum + node.incoming.filter((link) => link.from !== node.key).length,
+    0,
+  );
+  const identity = (
+    <div className="min-w-0 space-y-1 rounded-lg bg-ink/5 p-3">
+      <strong className="block break-all">{title}</strong>
+      <code className="block break-all text-xs text-zinc-400">{path}</code>
+    </div>
+  );
+  if (mode === "menu")
+    return (
+      <Panel title={label + "操作"} layout="confirm" onClose={onClose}>
+        <div className="grid gap-1 p-3">
+          {identity}
+          {nodes?.length ? (
+            <button type="button" className="action justify-start" onClick={() => go("references")}>
+              <Network size={16} />
+              查看引用关系 · {uses} 处引用
+            </button>
+          ) : null}
+          {kind === "items" && (
+            <>
+              <button
+                type="button"
+                className="action justify-start"
+                onClick={() => setMode("copy")}
+              >
+                复制物品
+              </button>
+              <button
+                type="button"
+                className="action justify-start"
+                onClick={() => setMode("save")}
+              >
+                保存为个人模板
+              </button>
+            </>
+          )}
+          <button type="button" className="action justify-start" onClick={() => go("files")}>
+            <FolderClosed size={16} />
+            在项目文件中查看
+          </button>
+          <button
+            type="button"
+            className="action danger justify-start"
+            onClick={() => setMode("delete")}
+          >
+            <Trash2 size={16} />
+            删除{label}
+          </button>
+        </div>
+      </Panel>
+    );
+  const affected = resourceImpact(kind, path, snapshot, references);
+  function remove() {
+    if (kind === "items") removeItem(path);
+    else if (kind === "recipes") removeRecipe(path);
+    else {
+      const vfs = VirtualFileSystem.fromSnapshot(snapshot);
+      vfs.delete(path);
+      applySnapshot(vfs.toSnapshot(), selectedPath === path ? null : selectedPath);
+    }
+    onClose();
+    navigate(kind);
+  }
+  return (
+    <Panel key="delete" title={"删除" + label} layout="confirm" onClose={onClose}>
+      <div className="space-y-4 p-4">
+        {identity}
+        <p>只删除此文件，保留其他资源。删除后可撤销。</p>
+        {affected.size ? (
+          <div className="space-y-2">
+            <p className="text-amber-300">以下 {affected.size} 个关联文件可能受到影响</p>
+            <div className="max-h-52 overflow-y-auto">
+              {Array.from(affected, ([file, roles]) => (
+                <button
+                  type="button"
+                  key={file}
+                  className="block w-full rounded-lg p-2 text-left text-xs hover:bg-ink/7"
+                  title="打开关联文件"
+                  onClick={() => go("files", file)}
+                >
+                  <span className="block break-all text-zinc-400">
+                    {Array.from(roles).join("、")}
+                  </span>
+                  <code className="break-all text-emerald-300">{file}</code>
+                </button>
+              ))}
+            </div>
+            {kind === "items" && nodes?.length ? (
+              <button
+                type="button"
+                className="action ghost-outline"
+                onClick={() => go("references")}
+              >
+                查看或替换引用
+              </button>
+            ) : null}
+          </div>
+        ) : (
+          <p className="text-zinc-300">未发现已识别的关联文件。</p>
+        )}
+        <p className="text-xs leading-relaxed text-zinc-400">
+          {references.skipped.length > 0 && "部分文件未能解析。"}
+          仅列出可识别的关联，脚本和外部引用请自行确认。
+        </p>
+        <div className="flex justify-end gap-2">
+          <button type="button" className="action" onClick={onClose}>
+            取消
+          </button>
+          <button
+            type="button"
+            className="action bg-red-600 text-[#fff] hover:bg-red-500 hover:text-[#fff]"
+            onClick={remove}
+          >
+            确认删除
+          </button>
+        </div>
+      </div>
+    </Panel>
+  );
+}

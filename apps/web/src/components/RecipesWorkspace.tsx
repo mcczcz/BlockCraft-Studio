@@ -1,13 +1,15 @@
 import { type Recipe, isRecipeFilePath, readRecipe } from "@mc-studio/bedrock";
-import { ArrowRight, Code2, FileJson, Grid3X3, Plus, Trash2 } from "lucide-react";
+import { ArrowRight, Code2, FileJson, Grid3X3 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useProjectStore } from "../store/projectStore.js";
 import type { WorkspaceProps } from "../workspace.js";
+import { FileContent } from "./FileContent.js";
+import { LibraryHeader, ResourceCard, ResourceEditorHeader } from "./ResourceLibrary.js";
 import { RecipeEditor, types } from "./RecipeEditor.js";
 import { VanillaButton } from "./VanillaPicker.js";
 
 export function RecipesWorkspace({ paths, section, navigate }: WorkspaceProps) {
-  const { snapshot, selectedPath, selectFile, removeRecipe } = useProjectStore();
+  const { snapshot, selectedPath, selectFile } = useProjectStore();
   const [filter, setFilter] = useState("");
   const [query, setQuery] = useState("");
   const entries = useMemo(
@@ -47,11 +49,28 @@ export function RecipesWorkspace({ paths, section, navigate }: WorkspaceProps) {
   }
   function code(path: string) {
     selectFile(path);
-    navigate("files", "edit");
+    navigate("recipes", "code");
+  }
+  if (section === "code" && isRecipeFilePath(selectedPath)) {
+    const name = entries.find((e) => e.path === selectedPath)?.recipe?.identifier;
+    return (
+      <div className="flex min-w-0 flex-1 flex-col">
+        <ResourceEditorHeader
+          kind="recipes"
+          path={selectedPath}
+          title={name || selectedPath.split("/").pop()!}
+          gui={false}
+          navigate={navigate}
+        />
+        <div className="min-h-0 flex-1">
+          <FileContent key={selectedPath} />
+        </div>
+      </div>
+    );
   }
   return (
     <div className="min-w-0 flex-1 overflow-y-auto">
-      <div className="page">
+      <div className="page space-y-5">
         {editing && !editing.recipe && (
           <div className="mb-4 flex flex-wrap items-center gap-2 rounded-xl bg-amber-400/10 p-3 text-amber-200">
             <span className="flex-1">{editing.error}</span>
@@ -61,34 +80,14 @@ export function RecipesWorkspace({ paths, section, navigate }: WorkspaceProps) {
             </button>
           </div>
         )}
-        <div className="flex flex-wrap items-center gap-2">
-          <h1 className="text-xl font-semibold sm:text-2xl">合成配方</h1>
-          {paths.length > 0 && <span className="text-xs text-zinc-400">{paths.length} 个</span>}
-          <div className="ml-auto">
-            <VanillaButton
-              kind="recipes"
-              onOpen={(path, mode) => (mode === "code" ? code(path) : navigate("recipes", "edit"))}
-            />
-          </div>
-          <button
-            className="action primary"
-            type="button"
-            onClick={() => navigate("recipes", "create")}
-          >
-            <Plus size={16} />
-            新建配方
-          </button>
-        </div>
-        {paths.length > 0 && (
-          <div className="my-5 flex gap-2">
-            <input
-              className="control min-w-0 flex-1 bg-zinc-900"
-              type="search"
-              aria-label="搜索配方"
-              placeholder="搜索配方、材料或产物 ID"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
+        <LibraryHeader
+          kind="recipes"
+          count={paths.length}
+          query={query}
+          setQuery={setQuery}
+          navigate={navigate}
+          placeholder="搜索配方、材料或产物 ID"
+          filter={
             <select
               className="control bg-zinc-900"
               aria-label="配方类型"
@@ -102,8 +101,13 @@ export function RecipesWorkspace({ paths, section, navigate }: WorkspaceProps) {
                 </option>
               ))}
             </select>
-          </div>
-        )}
+          }
+        >
+          <VanillaButton
+            kind="recipes"
+            onOpen={(path, mode) => (mode === "code" ? code(path) : navigate("recipes", "edit"))}
+          />
+        </LibraryHeader>
         {!visible.length && (
           <div className="mt-5 flex flex-col items-center gap-3 rounded-xl border border-dashed border-ink/10 px-4 py-16 text-center text-zinc-400">
             <Grid3X3 size={36} />
@@ -114,19 +118,15 @@ export function RecipesWorkspace({ paths, section, navigate }: WorkspaceProps) {
           {visible.map(({ path, recipe, error }) => {
             const Icon = recipe ? types[recipe.kind].icon : FileJson;
             return (
-              <div
+              <ResourceCard
                 key={path}
-                className="min-w-0 rounded-xl border border-ink/8 bg-zinc-900 hover:border-ink/20"
+                kind="recipes"
+                path={path}
+                title={recipe?.identifier || path}
+                valid={!!recipe}
+                navigate={navigate}
               >
-                <button
-                  type="button"
-                  className="block w-full space-y-3 p-4 text-left"
-                  onClick={() => {
-                    if (!recipe) return code(path);
-                    selectFile(path);
-                    navigate("recipes", "edit");
-                  }}
-                >
+                <span className="block w-full space-y-3 p-4">
                   <span className="flex items-center gap-2 text-xs text-emerald-300">
                     <Icon size={16} />
                     {recipe ? types[recipe.kind].label : "JSON 编辑"}
@@ -153,37 +153,11 @@ export function RecipesWorkspace({ paths, section, navigate }: WorkspaceProps) {
                   ) : (
                     <span className="block text-xs text-amber-300">{error}</span>
                   )}
-                </button>
-                <div className="flex items-center gap-1 border-t border-ink/8 px-3 py-1">
-                  <code className="mr-auto truncate text-xs text-zinc-400" title={path}>
+                  <code className="block truncate text-xs text-zinc-400" title={path}>
                     {path}
                   </code>
-                  <button
-                    type="button"
-                    className="action px-2 text-xs"
-                    onClick={() => {
-                      selectFile(path);
-                      navigate("references", "edit");
-                    }}
-                  >
-                    引用
-                  </button>
-                  <button type="button" className="action px-2 text-xs" onClick={() => code(path)}>
-                    <Code2 size={15} />
-                    JSON
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={"删除配方 " + path}
-                    className="action danger px-2"
-                    onClick={() => {
-                      if (window.confirm("确定删除配方 " + path + " 吗？")) removeRecipe(path);
-                    }}
-                  >
-                    <Trash2 size={15} />
-                  </button>
-                </div>
-              </div>
+                </span>
+              </ResourceCard>
             );
           })}
         </div>

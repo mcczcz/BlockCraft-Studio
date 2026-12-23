@@ -1,7 +1,8 @@
 import { ITEM_TEMPLATES, type ItemTemplateId, type ItemTemplateSpec } from "@mc-studio/bedrock";
-import { ArrowLeft, ArrowRight, Check } from "lucide-react";
+import { ArrowRight, Check } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { useProjectStore } from "../store/projectStore.js";
+import { Panel } from "./Panel.js";
 import { TemplateArt } from "./ItemArt.js";
 
 interface CreateItemViewProps {
@@ -54,15 +55,8 @@ export function CreateItemView({ onCreated, onBack }: CreateItemViewProps) {
   }
 
   return (
-    <div className="min-w-0 flex-1 overflow-y-auto">
-      <div className="page max-w-5xl space-y-5">
-        <div className="flex items-center gap-3">
-          <button type="button" className="action px-2" onClick={onBack}>
-            <ArrowLeft size={17} />
-            物品库
-          </button>
-          <h1 className="border-l border-ink/8 pl-4 text-xl font-semibold">新建物品</h1>
-        </div>
+    <Panel title="新建物品" layout="picker" onClose={onBack}>
+      <div className="space-y-5 p-4 sm:p-6">
         <section>
           <h2 className="mb-3 font-medium text-zinc-300">选择模板</h2>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
@@ -150,6 +144,6 @@ export function CreateItemView({ onCreated, onBack }: CreateItemViewProps) {
           </div>
         </form>
       </div>
-    </div>
+    </Panel>
   );
 }
