@@ -13,7 +13,13 @@ export interface Quotas {
   aiPerMinute: number;
   aiConcurrent: number;
 }
-export type Usage = Quotas & { usedBytes: number; aiUsed: number; aiSpentUsd: number };
+export type Usage = Quotas & {
+  usedBytes: number;
+  projectBytes: number;
+  historyBytes: number;
+  aiUsed: number;
+  aiSpentUsd: number;
+};
 export type Account = CloudUser & Quotas & { disabled: boolean };
 
 export class CloudError extends Error {
@@ -62,7 +68,10 @@ export const createUser = (user: CloudUser, username: string, password: string) 
 export const setUserDisabled = (user: CloudUser, id: string, disabled: boolean) =>
   request<Account>("/admin/users/" + id, user, "PATCH", { disabled });
 
-export const listCloudProjects = (user: CloudUser) => request<RecentProject[]>("/projects", user);
+export const listCloudProjects = (user: CloudUser) =>
+  request<(RecentProject & { revision: string })[]>("/projects", user);
+export const deleteCloudProject = (user: CloudUser, id: string, revision: string, activeProjectId: string) =>
+  request("/projects/" + id, user, "DELETE", { activeProjectId, revision });
 export const readCloudProject = (user: CloudUser, id: string) =>
   request<ProjectData & { revision: string }>("/projects/" + id, user);
 export interface CloudCommit {
@@ -74,6 +83,9 @@ export interface CloudCommit {
   selectedPath: string | null;
   createdAt: number;
 }
+export const cloudCommitLimit = 50;
+export const deleteCloudCommit = (user: CloudUser, id: string, commitId: string) =>
+  request(`/projects/${id}/commits/${commitId}`, user, "DELETE");
 export const listCloudCommits = (user: CloudUser, id: string) =>
   request<CloudCommit[]>(`/projects/${id}/commits`, user);
 export const readCloudCommit = (user: CloudUser, id: string, commitId: string) =>

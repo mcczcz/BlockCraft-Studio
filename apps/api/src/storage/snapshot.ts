@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import type { VfsPatch, VfsSnapshot } from "@mc-studio/bedrock";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import type { getDb } from "../db/index.js";
-import { projectCommitChanges, projectFiles } from "../db/schema.js";
+import { projectCommitChanges, projectCommits, projectFiles } from "../db/schema.js";
+import { logFailure } from "../logging.js";
 import { assetStorage } from "./local.js";
 
 type Transaction = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
@@ -13,11 +14,10 @@ export function metadataBytes({ name, namespace, selectedPath }: Metadata) {
   return Buffer.byteLength(name) + Buffer.byteLength(namespace) + Buffer.byteLength(selectedPath ?? "");
 }
 
-// No paths means a one-time size backfill. An empty list means a metadata-only save.
+// No paths means a one-time size backfill.
 export async function storedFileUsage(tx: Transaction, projectId: string, paths?: string[]) {
-  let bytes = 0;
-  const keys: string[] = [];
-  if (paths?.length === 0) return { bytes, keys };
+  let recordBytes = 0;
+  const assets = new Map<string, number>();
   const rows = await tx
     .select({
       path: projectFiles.path,
@@ -32,25 +32,70 @@ export async function storedFileUsage(tx: Transaction, projectId: string, paths?
       ),
     );
   for (const { path, textBytes, assetKey } of rows) {
-    bytes += Buffer.byteLength(path);
+    recordBytes += Buffer.byteLength(path);
     if (assetKey !== null) {
-      keys.push(assetKey);
-      bytes += await assetStorage.size(assetKey);
-    } else if (textBytes !== null) bytes += textBytes;
+      if (!assets.has(assetKey)) assets.set(assetKey, await assetStorage.size(assetKey));
+    } else if (textBytes !== null) recordBytes += textBytes;
     else throw new Error("云端文件索引损坏。");
   }
-  return { bytes, keys };
+  let bytes = recordBytes;
+  for (const size of assets.values()) bytes += size;
+  return { bytes, recordBytes, assets };
 }
 
 export function patchBytes(patch: VfsPatch) {
-  let bytes = 0;
+  let recordBytes = 0;
+  let binaryBytes = 0;
   for (const [path, file] of Object.entries(patch.files)) {
     if (!file) continue;
-    bytes += Buffer.byteLength(path);
-    bytes += file.kind === "text"
-      ? Buffer.byteLength(file.content)
-      : Buffer.byteLength(file.base64, "base64");
+    recordBytes += Buffer.byteLength(path);
+    if (file.kind === "text") recordBytes += Buffer.byteLength(file.content);
+    else binaryBytes += Buffer.byteLength(file.base64, "base64");
   }
+  return { bytes: recordBytes + binaryBytes, recordBytes };
+}
+
+// A commit copies paths and text, but references the live files' existing asset keys.
+export async function currentRecordBytes(tx: Transaction, projectId: string) {
+  const [row] = await tx.select({
+    bytes: sql`sum(octet_length(${projectFiles.path}) + coalesce(octet_length(${projectFiles.content}), 0))`,
+  }).from(projectFiles).where(eq(projectFiles.projectId, projectId));
+  return Number(row?.bytes ?? 0);
+}
+
+// When a live asset is replaced, transfer its cost to history if any version still uses it.
+export async function retainedBytes(tx: Transaction, assets: Map<string, number>) {
+  if (!assets.size) return 0;
+  const keys = await tx.selectDistinct({ key: projectCommitChanges.assetKey })
+    .from(projectCommitChanges)
+    .where(inArray(projectCommitChanges.assetKey, [...assets.keys()]));
+  let bytes = 0;
+  for (const { key } of keys) if (key) bytes += assets.get(key) ?? 0;
+  return bytes;
+}
+
+// Only backfill and version removal need to recalculate the full history.
+export async function storedHistoryBytes(tx: Transaction, projectId: string) {
+  const project = eq(projectCommits.projectId, projectId);
+  const link = eq(projectCommitChanges.commitId, projectCommits.id);
+  const commits = await tx.select({
+    name: projectCommits.projectName,
+    namespace: projectCommits.namespace,
+    selectedPath: projectCommits.selectedPath,
+    message: projectCommits.message,
+  }).from(projectCommits).where(project);
+  if (!commits.length) return 0;
+  const [rows] = await tx.select({
+    bytes: sql`sum(octet_length(${projectCommitChanges.path}) + coalesce(octet_length(${projectCommitChanges.content}), 0))`,
+  }).from(projectCommitChanges).innerJoin(projectCommits, link).where(project);
+  let bytes = Number(rows?.bytes ?? 0);
+  for (const commit of commits) bytes += metadataBytes(commit) + Buffer.byteLength(commit.message);
+  const assets = await tx.selectDistinct({ key: projectCommitChanges.assetKey })
+    .from(projectCommitChanges)
+    .innerJoin(projectCommits, link)
+    .leftJoin(projectFiles, eq(projectFiles.assetKey, projectCommitChanges.assetKey))
+    .where(and(project, isNotNull(projectCommitChanges.assetKey), isNull(projectFiles.assetKey)));
+  for (const { key } of assets) if (key) bytes += await assetStorage.size(key);
   return bytes;
 }
 
@@ -117,6 +162,13 @@ export async function hydrateSnapshot(rows: FileRow[]): Promise<VfsSnapshot> {
 // Saves always allocate fresh keys. Once the patch commits, only existing file or
 // version references can keep a replaced key alive.
 export async function cleanReplacedAssets(db: ReturnType<typeof getDb>, keys: string[]) {
+  // The transaction is already committed. A failed reference check must keep the files.
+  await collectUnusedAssets(db, keys).catch((error) => {
+    logFailure("旧素材引用检查失败，已保留未确认的素材。", error);
+  });
+}
+
+async function collectUnusedAssets(db: ReturnType<typeof getDb>, keys: string[]) {
   const candidates = [...new Set(keys)];
   for (let i = 0; i < candidates.length; i += 1000) {
     const batch = candidates.slice(i, i + 1000);

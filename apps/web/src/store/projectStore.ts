@@ -46,7 +46,7 @@ import {
 
 interface ProjectState extends ProjectData {
   projectId: string;
-  recent: RecentProject[];
+  recent: (RecentProject & { revision?: string })[];
   saveStatus: "pending" | "saved" | "error";
   user: CloudUser | null;
   revision: string | null;
@@ -418,6 +418,9 @@ async function writeProject(commitMessage?: string): Promise<void> {
       if (state.user) cloudBase = state.snapshot;
     })
     .catch((err) => {
+      // A rejected version does not invalidate an already saved working copy.
+      if (commitMessage && state.saveStatus === "saved" && err instanceof CloudError &&
+        (err.status === 413 || err.status === 422)) throw err;
       const saveError = state.user
         ? err instanceof Error
           ? err.message
@@ -451,7 +454,8 @@ export async function saveConflictCopy() {
   await flushProject();
 }
 
-export function commitCloudVersion(message: string) {
+export async function commitCloudVersion(message: string) {
+  await flushProject();
   return writeProject(message);
 }
 

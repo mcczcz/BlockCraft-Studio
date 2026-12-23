@@ -1,7 +1,13 @@
-import { GitCommit, RotateCcw } from "lucide-react";
+import { GitCommit, RotateCcw, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { type HistoryKey, historyLimit, listVersions, readVersion } from "../store/history.js";
-import { listCloudCommits, readCloudCommit, type CloudCommit } from "../store/cloudApi.js";
+import {
+  type CloudCommit,
+  cloudCommitLimit,
+  deleteCloudCommit,
+  listCloudCommits,
+  readCloudCommit,
+} from "../store/cloudApi.js";
 import type { ProjectData } from "../store/projectDatabase.js";
 import { commitCloudVersion, useProjectStore } from "../store/projectStore.js";
 import { Panel } from "./Panel.js";
@@ -27,7 +33,10 @@ export function HistoryPanel({
   const [failed, setFailed] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [message, setMessage] = useState("");
-  const [commitBusy, setCommitBusy] = useState(false);
+  const [operation, setOperation] = useState<"create" | "delete" | null>(null);
+  const commitBusy = operation !== null;
+  const selectedCommit = commits?.[index];
+  const full = (commits?.length ?? 0) >= cloudCommitLimit;
   const [commitError, setCommitError] = useState("");
   const paths = useMemo(
     () => (version ? changedPaths(snapshot, version.snapshot) : []),
@@ -67,8 +76,42 @@ export function HistoryPanel({
     };
   }, [keys, commits, index, user, projectId]);
 
+  async function changeVersion(action: "create" | "delete") {
+    if (!user || !commits) return;
+    if (action === "delete") {
+      if (!selectedCommit) return;
+      const time = new Date(selectedCommit.createdAt).toLocaleString("zh-CN");
+      if (!window.confirm(`永久删除版本「${selectedCommit.message}」（${time}）？当前项目内容不变，删除后无法恢复此版本。`)) return;
+    }
+    setOperation(action);
+    setCommitError("");
+    setConfirm(false);
+    try {
+      if (action === "create") {
+        await commitCloudVersion(message.trim());
+        setMessage("");
+      } else if (selectedCommit) {
+        await deleteCloudCommit(user, projectId, selectedCommit.id);
+      }
+      setCommits(undefined);
+      setVersion(undefined);
+      setFailed(false);
+      setIndex(0);
+      try {
+        setCommits(await listCloudCommits(user, projectId));
+      } catch {
+        setCommitError("版本已更新，列表刷新失败。请重新打开历史版本。");
+        setFailed(true);
+      }
+    } catch (err) {
+      setCommitError(err instanceof Error ? err.message : "版本操作失败，请重试。");
+    } finally {
+      setOperation(null);
+    }
+  }
+
   return (
-    <Panel title="历史版本" layout="picker" onClose={onClose}>
+    <Panel title="历史版本" layout="picker" onClose={() => { if (!commitBusy) onClose(); }}>
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 sm:p-5">
         <div>
           <h3 className="break-all font-semibold">{projectName}</h3>
@@ -86,6 +129,13 @@ export function HistoryPanel({
                 <> · 最近版本：{new Date(commits[0].createdAt).toLocaleString("zh-CN")} · {commits[0].message}</>
               )}
             </p>
+            {commits && (
+              <p className={full ? "text-sm text-amber-300" : "text-xs text-zinc-400"}>
+                云端版本 {commits.length} / {cloudCommitLimit} · {full
+                  ? "已达上限，请手动删除旧版本后再创建。自动保存不受版本数限制。"
+                  : "仅手动删除，不会自动清理。"}
+              </p>
+            )}
             {index === 0 && version && !failed && (
               <p className="text-xs text-zinc-400">
                 {paths.length || metadataChanged
@@ -98,38 +148,18 @@ export function HistoryPanel({
                 className="control min-w-0 flex-1"
                 aria-label="版本说明"
                 value={message}
-                disabled={commitBusy}
+                disabled={commitBusy || full}
+                maxLength={200}
                 onChange={(e) => setMessage(e.target.value)}
                 placeholder="版本说明，例如：完成红宝石剑"
               />
               <button
                 type="button"
                 className="action primary"
-                disabled={commitBusy || !message.trim() || conflict || !commits}
-                onClick={async () => {
-                  setCommitBusy(true);
-                  setCommitError("");
-                  try {
-                    await commitCloudVersion(message.trim());
-                    setMessage("");
-                    setVersion(undefined);
-                    setConfirm(false);
-                    setFailed(false);
-                    setIndex(0);
-                    try {
-                      setCommits(await listCloudCommits(user, projectId));
-                    } catch {
-                      setCommitError("版本已创建，列表刷新失败。请重新打开历史版本。");
-                      setFailed(true);
-                    }
-                  } catch (err) {
-                    setCommitError(err instanceof Error ? err.message : "版本创建失败，请重试。");
-                  } finally {
-                    setCommitBusy(false);
-                  }
-                }}
+                disabled={commitBusy || full || !message.trim() || conflict || !commits}
+                onClick={() => void changeVersion("create")}
               >
-                <GitCommit size={16} />{commitBusy ? "创建中…" : "创建版本"}
+                <GitCommit size={16} />{operation === "create" ? "创建中…" : "创建版本"}
               </button>
             </div>
             {conflict && <p role="alert">请先关闭此面板，解决云端保存冲突。</p>}
@@ -164,6 +194,18 @@ export function HistoryPanel({
               })}
             </select>
           </label>
+        )}
+        {user && selectedCommit && (
+          <div className="flex justify-end">
+            <button
+              type="button"
+              className="action danger text-sm"
+              disabled={commitBusy}
+              onClick={() => void changeVersion("delete")}
+            >
+              <Trash2 size={15} />{operation === "delete" ? "删除中…" : "删除所选版本"}
+            </button>
+          </div>
         )}
         {failed ? (
           <p role="alert" className="text-red-300">

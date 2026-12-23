@@ -4,8 +4,9 @@ import {
   VirtualFileSystem,
   readProjectSettings,
 } from "@mc-studio/bedrock";
-import { ArrowLeft, Check, FolderPlus, History, Package, Settings2 } from "lucide-react";
+import { ArrowLeft, Check, FolderPlus, History, Package, Settings2, Trash2 } from "lucide-react";
 import { useState } from "react";
+import { deleteCloudProject } from "../store/cloudApi.js";
 import { listRecentProjects, type RecentProject } from "../store/projectDatabase.js";
 import { useProjectStore } from "../store/projectStore.js";
 import { Panel } from "./Panel.js";
@@ -40,6 +41,7 @@ export function ProjectPanel({ initial, onClose, onOpen, onHistory }: Props) {
   const [mode, setMode] = useState<Mode>(initial);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [deleting, setDeleting] = useState<(typeof recent)[number]>();
   const [migrate, setMigrate] = useState(false);
   const [name, setName] = useState("");
   const [ns, setNs] = useState("");
@@ -80,6 +82,42 @@ export function ProjectPanel({ initial, onClose, onOpen, onHistory }: Props) {
     } finally {
       setBusy(false);
     }
+  }
+  if (deleting && user) {
+    function cancelDelete() {
+      if (busy) return;
+      setDeleting(undefined);
+      setError("");
+    }
+    return (
+      <Panel key="delete" layout="confirm" title="永久删除云端项目" onClose={cancelDelete}>
+        <div className="space-y-4 p-4">
+          <p className="break-all">确定删除「{deleting.projectName}」及其全部云端历史版本？</p>
+          <p className="text-sm text-amber-300">此操作无法撤销。请先确认已经导出需要的备份。</p>
+          {error && <p role="alert" className="text-red-300">{error}</p>}
+          <div className="flex justify-end gap-2">
+            <button type="button" className="action" disabled={busy} onClick={cancelDelete}>取消</button>
+            <button
+              type="button"
+              className="action danger"
+              disabled={busy || deleting.id === projectId}
+              onClick={() => void run(async () => {
+                const active = useProjectStore.getState().projectId;
+                if (active === deleting.id) throw new Error("请先切换到其他项目。");
+                if (!deleting.revision) throw new Error("请刷新后再删除云端项目。");
+                await deleteCloudProject(user, deleting.id, deleting.revision, active);
+                useProjectStore.setState((state) => ({
+                  recent: state.recent.filter((item) => item.id !== deleting.id),
+                }));
+                setDeleting(undefined);
+              })}
+            >
+              {busy ? "删除中…" : "永久删除"}
+            </button>
+          </div>
+        </div>
+      </Panel>
+    );
   }
   const edit = mode === "settings";
   const title = mode === "projects" ? "项目管理" : edit ? "项目设置" : "新建项目";
@@ -176,32 +214,48 @@ export function ProjectPanel({ initial, onClose, onOpen, onHistory }: Props) {
               </div>
             )}
             {recent.map((item) => (
-              <button
-                type="button"
-                key={item.id}
-                disabled={busy}
-                aria-current={item.id === projectId}
-                className="mb-2 flex w-full items-center gap-3 rounded-xl border border-ink/8 bg-zinc-950/40 p-3 text-left hover:border-ink/20 aria-current:border-emerald-500/50"
-                onClick={() =>
-                  void run(async () => {
-                    if (item.id !== projectId) await openProject(item.id);
-                    onOpen(true);
-                  })
-                }
-              >
-                <Package size={18} className="shrink-0 text-emerald-300" />
-                <span className="min-w-0 flex-1">
-                  <strong className="block truncate font-medium">
-                    {item.id === projectId ? projectName : item.projectName}
-                  </strong>
-                  <span className="block truncate text-xs text-zinc-400">
-                    {item.namespace} · {new Date(item.updatedAt).toLocaleString("zh-CN")}
+              <div key={item.id} className="mb-2 flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={busy}
+                  aria-current={item.id === projectId}
+                  className="flex min-w-0 flex-1 items-center gap-3 rounded-xl border border-ink/8 bg-zinc-950/40 p-3 text-left hover:border-ink/20 aria-current:border-emerald-500/50"
+                  onClick={() =>
+                    void run(async () => {
+                      if (item.id !== projectId) await openProject(item.id);
+                      onOpen(true);
+                    })
+                  }
+                >
+                  <Package size={18} className="shrink-0 text-emerald-300" />
+                  <span className="min-w-0 flex-1">
+                    <strong className="block truncate font-medium">
+                      {item.id === projectId ? projectName : item.projectName}
+                    </strong>
+                    <span className="block truncate text-xs text-zinc-400">
+                      {item.namespace} · {new Date(item.updatedAt).toLocaleString("zh-CN")}
+                    </span>
                   </span>
-                </span>
-                {item.id === projectId && (
-                  <Check aria-label="当前项目" size={16} className="text-emerald-300" />
+                  {item.id === projectId && (
+                    <Check aria-label="当前项目" size={16} className="text-emerald-300" />
+                  )}
+                </button>
+                {user && item.id !== projectId && (
+                  <button
+                    type="button"
+                    className="action danger shrink-0"
+                    title="删除云端项目"
+                    aria-label={"删除云端项目「" + item.projectName + "」"}
+                    disabled={busy}
+                    onClick={() => {
+                      setError("");
+                      setDeleting(item);
+                    }}
+                  >
+                    <Trash2 size={16} />
+                  </button>
                 )}
-              </button>
+              </div>
             ))}
           </section>
         </div>

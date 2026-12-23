@@ -17,6 +17,12 @@ import { writeLocal } from "../store/browserStorage.js";
 import { flushProject, useProjectStore } from "../store/projectStore.js";
 import { Panel } from "./Panel.js";
 
+function storageSize(bytes: number) {
+  if (bytes < 1024) return bytes + " B";
+  if (bytes < 1048576) return (bytes / 1024).toFixed(2) + " KiB";
+  return (bytes / 1048576).toFixed(2) + " MiB";
+}
+
 const quotaLabels = {
   storageMiB: "云端空间（MiB）",
   aiDaily: "AI 每日次数",
@@ -176,7 +182,13 @@ export function AccountPanel({ onClose }: { onClose: () => void }) {
             {usage && (
               <div className="mt-3 space-y-1 text-xs text-zinc-300 tabular-nums">
                 <p>
-                  云端空间 · {(usage.usedBytes / 1048576).toFixed(2)} / {usage.storageMiB} MiB
+                  云端空间 · {storageSize(usage.usedBytes)} / {usage.storageMiB} MiB
+                </p>
+                <p>
+                  所有项目 {storageSize(usage.projectBytes)} · 历史版本 {storageSize(usage.historyBytes)}
+                </p>
+                <p className="text-zinc-400">
+                  项目和版本共用的素材只计入项目，多个版本共用的素材只计一次。
                 </p>
                 <p>
                   今日 AI · {usage.aiUsed} / {usage.aiDaily} 次

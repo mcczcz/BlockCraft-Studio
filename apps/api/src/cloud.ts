@@ -5,7 +5,7 @@ import {
   type VfsPatch,
   normalizeVfsPath,
 } from "@mc-studio/bedrock";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, count, desc, eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
@@ -19,19 +19,23 @@ import {
   verifyPassword,
 } from "./auth.js";
 import { getDb } from "./db/index.js";
+import { removeCloudData } from "./storage/remove.js";
 import { projectCommitChanges, projectCommits, projectFiles, projects, sessions, users } from "./db/schema.js";
 import { accountUsage, quotaFields, quotaSchema, storageUsage } from "./quotas.js";
 import {
   cleanAssets,
   cleanReplacedAssets,
+  currentRecordBytes,
   fileBatches,
   hydrateSnapshot,
   metadataBytes,
   patchBytes,
   persistPatch,
+  retainedBytes,
   storedFileUsage,
 } from "./storage/snapshot.js";
 
+const commitLimit = 50;
 const summary = {
   id: projects.id,
   projectName: projects.name,
@@ -201,6 +205,28 @@ export function cloudRoutes(entrySchema: z.ZodType<VfsEntry>) {
     return c.json(project);
   });
 
+  api.delete("/projects/:id", bodyLimit({ maxSize: 1024 }), async (c) => {
+    const id = c.req.param("id");
+    const input = z.object({ activeProjectId: uuid, revision: uuid }).safeParse(await c.req.json());
+    if (!uuid.safeParse(id).success || !input.success) {
+      return c.json({ error: "请确认要删除的云端项目。" }, 400);
+    }
+    if (input.data.activeProjectId === id) {
+      return c.json({ error: "请先切换到其他项目，再删除此项目。" }, 409);
+    }
+    const failure = await removeCloudData(c.var.user.id, id, { revision: input.data.revision });
+    if (failure) return c.json({ error: failure.error }, failure.status);
+    return c.json({ ok: true });
+  });
+  api.delete("/projects/:id/commits/:commitId", async (c) => {
+    const { id, commitId } = c.req.param();
+    if (!uuid.safeParse(id).success || !uuid.safeParse(commitId).success) {
+      return c.json({ error: "版本编号错误。" }, 400);
+    }
+    const failure = await removeCloudData(c.var.user.id, id, { commitId });
+    if (failure) return c.json({ error: failure.error }, failure.status);
+    return c.json({ ok: true });
+  });
   api.put(
     "/projects/:id",
     bodyLimit({
@@ -218,7 +244,7 @@ export function cloudRoutes(entrySchema: z.ZodType<VfsEntry>) {
       const created: string[] = [];
       const replaced: string[] = [];
       const metadata = { name: projectName, namespace, selectedPath };
-      const incomingBytes = metadataBytes(metadata) + patchBytes(patch);
+      const incoming = patchBytes(patch);
       const db = getDb();
       const saved = await db
         .transaction(async (tx) => {
@@ -226,23 +252,41 @@ export function cloudRoutes(entrySchema: z.ZodType<VfsEntry>) {
           const [old] = await tx.select().from(projects).where(owned).for("update");
           if ((old?.revision ?? null) !== revision) return null;
 
-          let growth = incomingBytes;
+          if (commitMessage && old) {
+            const [versions] = await tx.select({ total: count() }).from(projectCommits)
+              .where(eq(projectCommits.projectId, id));
+            if (versions && versions.total >= commitLimit) {
+              return { error: "每个项目最多保留 " + commitLimit + " 个云端版本，请手动删除旧版本。", status: 422 as const };
+            }
+          }
+          let growth = metadataBytes(metadata) + incoming.bytes;
+          let recordGrowth = incoming.recordBytes;
+          let historyGrowth = 0;
           if (old) {
             growth -= metadataBytes(old);
             for (const paths of fileBatches(patch)) {
               const previous = await storedFileUsage(tx, id, paths);
               growth -= previous.bytes;
-              replaced.push(...previous.keys);
+              recordGrowth -= previous.recordBytes;
+              historyGrowth += await retainedBytes(tx, previous.assets);
+              replaced.push(...previous.assets.keys());
             }
           }
-          if (growth > 0 && usedBytes + growth > storageMiB * 1024 * 1024) {
+          if (commitMessage) {
+            const records = (old ? await currentRecordBytes(tx, id) : 0) + recordGrowth;
+            historyGrowth += metadataBytes(metadata) + Buffer.byteLength(commitMessage) + records;
+          }
+          const totalGrowth = growth + historyGrowth;
+          if (totalGrowth > 0 && usedBytes + totalGrowth > storageMiB * 1024 * 1024) {
             return {
-              error: `云端空间不足（配额 ${storageMiB} MiB）。请缩减项目或联系管理员增加额度。`,
+              error: `云端空间不足（配额 ${storageMiB} MiB）。请清理项目或历史版本，或联系管理员增加额度。`,
+              status: 413 as const,
             };
           }
           const values = {
             ...metadata,
             storageBytes: (old?.storageBytes ?? 0) + growth,
+            historyBytes: (old?.historyBytes ?? 0) + historyGrowth,
             targetVersion: TARGET_BEDROCK_VERSION,
             revision: randomUUID(),
             updatedAt: new Date(),
@@ -284,12 +328,8 @@ export function cloudRoutes(entrySchema: z.ZodType<VfsEntry>) {
       if (!saved) {
         return c.json({ error: "云端已有更新，请另存副本以保留当前修改。" }, 409);
       }
-      if ("error" in saved) return c.json(saved, 413);
-      if (replaced.length) {
-        await cleanReplacedAssets(db, replaced).catch((error) => {
-          console.warn("项目已保存，旧素材引用检查失败，已保留未确认的素材。", error);
-        });
-      }
+      if ("error" in saved) return c.json({ error: saved.error }, saved.status);
+      if (replaced.length) await cleanReplacedAssets(db, replaced);
       return c.json({ ...saved, updatedAt: saved.updatedAt.getTime() });
     },
   );
@@ -314,40 +354,43 @@ export function cloudRoutes(entrySchema: z.ZodType<VfsEntry>) {
     const commitId = c.req.param("commitId");
     if (!uuid.safeParse(id).success || !uuid.safeParse(commitId).success)
       return c.json({ error: "提交编号错误。" }, 400);
-    const db = getDb();
-    const [target] = await db.select({ commit: projectCommits, revision: projects.revision })
-      .from(projectCommits).innerJoin(projects, eq(projectCommits.projectId, projects.id))
-      .where(and(eq(projectCommits.id, commitId), eq(projectCommits.projectId, id),
-        eq(projects.ownerId, c.var.user.id)));
-    if (!target) return c.json({ error: "找不到云端提交。" }, 404);
+    // Keep referenced assets alive through hydration if another tab deletes a version.
+    return getDb().transaction(async (db) => {
+      const [project] = await db.select({ revision: projects.revision }).from(projects)
+        .where(and(eq(projects.id, id), eq(projects.ownerId, c.var.user.id))).for("share");
+      if (!project) return c.json({ error: "找不到云端项目。" }, 404);
+      const [target] = await db.select().from(projectCommits)
+        .where(and(eq(projectCommits.id, commitId), eq(projectCommits.projectId, id)));
+      if (!target) return c.json({ error: "找不到云端提交。" }, 404);
 
-    const files: (typeof projectFiles.$inferSelect)[] = [];
-    // Full snapshots need one file query. Only deltas require walking parents, newest first.
-    let commit = target.commit;
-    const seen = new Set<string>();
-    while (true) {
-      const changes = await db.select().from(projectCommitChanges)
-        .where(eq(projectCommitChanges.commitId, commit.id));
-      for (const { path, kind, content, assetKey, deleted } of changes) {
-        if (seen.has(path)) continue;
-        if (!commit.fullSnapshot) seen.add(path);
-        if (!deleted && kind) files.push({ projectId: id, path, kind, content, assetKey });
+      const files: (typeof projectFiles.$inferSelect)[] = [];
+      // Full snapshots need one file query. Only deltas require walking parents, newest first.
+      let commit = target;
+      const seen = new Set<string>();
+      while (true) {
+        const changes = await db.select().from(projectCommitChanges)
+          .where(eq(projectCommitChanges.commitId, commit.id));
+        for (const { path, kind, content, assetKey, deleted } of changes) {
+          if (seen.has(path)) continue;
+          if (!commit.fullSnapshot) seen.add(path);
+          if (!deleted && kind) files.push({ projectId: id, path, kind, content, assetKey });
+        }
+        if (commit.fullSnapshot || !commit.parentId) break;
+        const [parent] = await db.select().from(projectCommits)
+          .where(and(eq(projectCommits.projectId, id), eq(projectCommits.id, commit.parentId)));
+        if (!parent) throw new Error("找不到云端父提交。");
+        commit = parent;
       }
-      if (commit.fullSnapshot || !commit.parentId) break;
-      const [parent] = await db.select().from(projectCommits)
-        .where(and(eq(projectCommits.projectId, id), eq(projectCommits.id, commit.parentId)));
-      if (!parent) throw new Error("找不到云端父提交。");
-      commit = parent;
-    }
-    return c.json({
-      projectName: target.commit.projectName,
-      namespace: target.commit.namespace,
-      selectedPath: target.commit.selectedPath,
-      snapshot: await hydrateSnapshot(files),
-      revision: target.revision,
-      commitId,
-      message: target.commit.message,
-      createdAt: target.commit.createdAt.getTime(),
+      return c.json({
+        projectName: target.projectName,
+        namespace: target.namespace,
+        selectedPath: target.selectedPath,
+        snapshot: await hydrateSnapshot(files),
+        revision: project.revision,
+        commitId,
+        message: target.message,
+        createdAt: target.createdAt.getTime(),
+      });
     });
   });
   return api;

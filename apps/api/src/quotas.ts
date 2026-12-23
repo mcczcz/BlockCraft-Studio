@@ -1,9 +1,9 @@
-import { and, count, eq, gte, isNull, sql, sum } from "drizzle-orm";
+import { and, count, eq, gte, isNull, or, sql, sum } from "drizzle-orm";
 import { z } from "zod";
 import { BillingError, unitsPerCent } from "./ai/pricing.js";
 import { getDb } from "./db/index.js";
 import { aiRequests, projects, users } from "./db/schema.js";
-import { metadataBytes, storedFileUsage } from "./storage/snapshot.js";
+import { metadataBytes, storedFileUsage, storedHistoryBytes } from "./storage/snapshot.js";
 
 const limit = z.number().int().min(0).max(2147483647);
 export const quotaSchema = z.object({
@@ -24,6 +24,12 @@ export const quotaFields = {
 
 type Transaction = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
 
+function storageTotals(current: unknown, history: unknown) {
+  const projectBytes = Number(current ?? 0);
+  const historyBytes = Number(history ?? 0);
+  return { projectBytes, historyBytes, usedBytes: projectBytes + historyBytes };
+}
+
 // Serialize saves for one account, including concurrent writes to different projects.
 export async function storageUsage(tx: Transaction, ownerId: string) {
   const [limits] = await tx
@@ -37,17 +43,18 @@ export async function storageUsage(tx: Transaction, ownerId: string) {
   const legacy = await tx
     .select()
     .from(projects)
-    .where(and(owned, isNull(projects.storageBytes)));
+    .where(and(owned, or(isNull(projects.storageBytes), isNull(projects.historyBytes))));
   for (const row of legacy) {
     const { id } = row;
-    const storageBytes = metadataBytes(row) + (await storedFileUsage(tx, id)).bytes;
-    await tx.update(projects).set({ storageBytes }).where(eq(projects.id, id));
+    const storageBytes = row.storageBytes ?? (metadataBytes(row) + (await storedFileUsage(tx, id)).bytes);
+    const historyBytes = row.historyBytes ?? await storedHistoryBytes(tx, id);
+    await tx.update(projects).set({ storageBytes, historyBytes }).where(eq(projects.id, id));
   }
   const [total] = await tx
-    .select({ bytes: sum(projects.storageBytes) })
+    .select({ bytes: sum(projects.storageBytes), history: sum(projects.historyBytes) })
     .from(projects)
     .where(owned);
-  return { ...limits, usedBytes: Number(total?.bytes ?? 0) };
+  return { ...limits, ...storageTotals(total?.bytes, total?.history) };
 }
 
 const now = sql`statement_timestamp()`;
@@ -77,23 +84,35 @@ export async function chargeUsage(userId: string, units: number) {
     .where(eq(users.id, userId));
 }
 
-export function accountUsage(userId: string) {
-  return getDb().transaction(async (tx) => {
-    const usage = await storageUsage(tx, userId);
-    const [today] = await tx
-      .select({ used: count() })
-      .from(aiRequests)
-      .where(and(eq(aiRequests.userId, userId), gte(aiRequests.startedAt, midnight)));
-    const [balance] = await tx
-      .select({ spent: spentToday.mapWith(Number) })
-      .from(users)
-      .where(eq(users.id, userId));
-    return {
-      ...usage,
-      aiUsed: today?.used ?? 0,
-      aiSpentUsd: (balance?.spent ?? 0) / (100 * unitsPerCent),
-    };
-  });
+export async function accountUsage(userId: string) {
+  const db = getDb();
+  const [account] = await db
+    .select({
+      ...quotaFields,
+      spent: spentToday.mapWith(Number),
+      bytes: sum(projects.storageBytes),
+      history: sum(projects.historyBytes),
+      missing: sql<boolean>`count(${projects.id}) > least(count(${projects.storageBytes}), count(${projects.historyBytes}))`,
+    })
+    .from(users)
+    .leftJoin(projects, eq(projects.ownerId, users.id))
+    .where(eq(users.id, userId))
+    .groupBy(users.id);
+  if (!account) throw new Error("找不到账号。");
+  const { spent, bytes, history, missing, ...limits } = account;
+  // Only a legacy size backfill needs the same account lock as a project save.
+  const usage = missing
+    ? await db.transaction((tx) => storageUsage(tx, userId))
+    : { ...limits, ...storageTotals(bytes, history) };
+  const [today] = await db
+    .select({ used: count() })
+    .from(aiRequests)
+    .where(and(eq(aiRequests.userId, userId), gte(aiRequests.startedAt, midnight)));
+  return {
+    ...usage,
+    aiUsed: today?.used ?? 0,
+    aiSpentUsd: spent / (100 * unitsPerCent),
+  };
 }
 
 export function reserveAiRequest(userId: string) {

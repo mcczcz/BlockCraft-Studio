@@ -1,4 +1,5 @@
 import type { VfsSnapshot } from "@mc-studio/bedrock";
+import { isNotNull } from "drizzle-orm";
 import {
   bigint,
   boolean,
@@ -54,6 +55,7 @@ export const projects = pgTable(
       .notNull()
       .references(() => users.id),
     storageBytes: bigint("storage_bytes", { mode: "number" }),
+    historyBytes: bigint("history_bytes", { mode: "number" }),
     selectedPath: text("selected_path"),
     currentCommitId: uuid("current_commit_id"),
     revision: uuid("revision").defaultRandom().notNull(),
@@ -81,7 +83,10 @@ export const projectFiles = pgTable(
     content: text("content"),
     assetKey: text("asset_key"),
   },
-  (table) => [primaryKey({ columns: [table.projectId, table.path], name: "project_files_pk" })],
+  (table) => [
+    primaryKey({ columns: [table.projectId, table.path], name: "project_files_pk" }),
+    index("project_files_asset_idx").on(table.assetKey).where(isNotNull(table.assetKey)),
+  ],
 );
 
 export const projectCommits = pgTable(
@@ -111,7 +116,10 @@ export const projectCommitChanges = pgTable(
     assetKey: text("asset_key"),
     deleted: boolean("deleted").notNull().default(false),
   },
-  (table) => [primaryKey({ columns: [table.commitId, table.path], name: "project_commit_changes_pk" })],
+  (table) => [
+    primaryKey({ columns: [table.commitId, table.path], name: "project_commit_changes_pk" }),
+    index("project_commit_changes_asset_idx").on(table.assetKey).where(isNotNull(table.assetKey)),
+  ],
 );
 
 export const projectSnapshots = pgTable("project_snapshots", {
