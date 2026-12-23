@@ -70,10 +70,6 @@ export function cloudRoutes(entrySchema: z.ZodType<VfsEntry>) {
     .strict();
   type User = NonNullable<Awaited<ReturnType<typeof currentUser>>>;
   const api = new Hono<{ Variables: { user: User } }>();
-  api.onError((err, c) => {
-    if (err instanceof SyntaxError) return c.json({ error: "请求格式错误。" }, 400);
-    return c.json({ error: "无法访问云端数据，请检查数据库和素材目录。" }, 503);
-  });
 
   api.use("*", async (c, next) => {
     c.header("Cache-Control", "no-store");
@@ -102,6 +98,16 @@ export function cloudRoutes(entrySchema: z.ZodType<VfsEntry>) {
     return c.json({ user });
   });
 
+  api.post("/auth/logout", async (c) => {
+    const user = await currentUser(c);
+    // An expired session can be cleared, but a stale tab must not sign out another account.
+    if (user && user.id !== c.req.header("X-Studio-User")) {
+      return c.json({ error: "账号已切换，请刷新页面。" }, 401);
+    }
+    await signOut(c);
+    return c.json({ ok: true });
+  });
+
   api.use("*", async (c, next) => {
     const user = await currentUser(c);
     if (!user || user.id !== c.req.header("X-Studio-User")) {
@@ -110,11 +116,6 @@ export function cloudRoutes(entrySchema: z.ZodType<VfsEntry>) {
     c.set("user", user);
     await next();
   });
-  api.post("/auth/logout", async (c) => {
-    await signOut(c);
-    return c.json({ ok: true });
-  });
-
   api.use("/admin/*", async (c, next) => {
     if (c.var.user.role !== "admin") return c.json({ error: "需要管理员权限。" }, 403);
     await next();

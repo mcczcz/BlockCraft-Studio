@@ -1,6 +1,7 @@
 import { serve } from "@hono/node-server";
 import { createApp } from "./app.js";
 import { env } from "./env.js";
+import { logFailure } from "./logging.js";
 import { migrateDb } from "./db/index.js";
 import { ensureInitialAdmin } from "./auth.js";
 
@@ -16,8 +17,8 @@ if (
 try {
   await migrateDb();
   await ensureInitialAdmin();
-} catch {
-  console.error("[mc-studio/api] PostgreSQL 初始化失败，请检查 DATABASE_URL 并重启服务。");
+} catch (err) {
+  logFailure("PostgreSQL 初始化失败，请检查数据库连接与迁移配置。", err);
   if (env.NODE_ENV === "production") process.exit(1);
 }
 

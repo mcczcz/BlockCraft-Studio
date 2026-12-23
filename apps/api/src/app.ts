@@ -8,15 +8,18 @@ import {
 } from "@mc-studio/bedrock";
 import { stream } from "hono/streaming";
 import { Hono } from "hono";
+import { HTTPException } from "hono/http-exception";
+import { routePath } from "hono/route";
 import { cors } from "hono/cors";
 import { z } from "zod";
 import { type AiConfig, readAiConfig, reasoningEffortSchema } from "./ai/config.js";
 import { getAiModel } from "./ai/client.js";
-import { executeAssistant } from "./ai/execute.js";
-import { modelPricing } from "./ai/pricing.js";
+import { executeAssistant, PlanError } from "./ai/execute.js";
+import { BillingError, modelPricing } from "./ai/pricing.js";
 import { issueSummary } from "./ai/tools.js";
 import { currentUser } from "./auth.js";
 import { env } from "./env.js";
+import { logFailure } from "./logging.js";
 import { cloudRoutes } from "./cloud.js";
 import { reserveAiRequest, trackAiRequest } from "./quotas.js";
 
@@ -44,14 +47,37 @@ const aiAssistRequestSchema = z.object({
     .max(10)
     .default([]),
 });
+
+function assistantError(error: unknown) {
+  if (error instanceof BillingError || error instanceof PlanError) return error.message;
+  logFailure("AI 助手请求失败", error);
+  return "助手暂时无法完成请求，请稍后重试。";
+}
+
 export function createApp() {
   const app = new Hono<{ Variables: { ai: AiConfig; userId: string } }>();
 
-  app.route("/api/cloud", cloudRoutes(vfsEntrySchema));
-
+  app.onError((err, c) => {
+    if (err instanceof SyntaxError) return c.json({ error: "请求格式错误。" }, 400);
+    if (err instanceof HTTPException && err.status < 500) {
+      return c.json({ error: err.status === 413 ? "请求内容过大。" : "请求无效。" }, err.status);
+    }
+    logFailure(c.req.method + " " + routePath(c, -1), err);
+    if (c.req.path.startsWith("/api/cloud/")) {
+      return c.json({ error: "无法访问云端数据，请稍后重试。" }, 503);
+    }
+    return c.json({ error: "服务暂时不可用，请稍后重试。" }, 500);
+  });
+  app.use("/api/*", async (c, next) => {
+    const started = performance.now();
+    await next();
+    const ms = Math.round(performance.now() - started);
+    console.log("[mc-studio/api]", c.req.method, routePath(c, -1), c.res.status, ms + "ms");
+  });
   if (env.NODE_ENV === "development") {
     app.use("/api/*", cors());
   }
+  app.route("/api/cloud", cloudRoutes(vfsEntrySchema));
 
   app.get("/api/health", (c) => {
     let aiConfigured = false;
@@ -88,7 +114,8 @@ export function createApp() {
       if (!config.apiKey) return c.json({ error: "服务端尚未配置 AI 密钥。" }, 503);
       c.set("ai", config);
     } catch (err) {
-      return c.json({ error: err instanceof Error ? err.message : "AI 配置有误。" }, 503);
+      logFailure("读取 AI 配置失败", err);
+      return c.json({ error: "AI 配置有误，请联系管理员。" }, 503);
     }
     await next();
   });
@@ -141,7 +168,7 @@ export function createApp() {
           if (!controller.signal.aborted)
             await send({
               type: "error",
-              error: err instanceof Error ? err.message : "助手暂时无法完成请求。",
+              error: assistantError(err),
             });
         }
       });
@@ -149,7 +176,7 @@ export function createApp() {
     try {
       return c.json(await run(async () => {}));
     } catch (err) {
-      return c.json({ error: err instanceof Error ? err.message : String(err) }, 502);
+      return c.json({ error: assistantError(err) }, 502);
     }
   });
 

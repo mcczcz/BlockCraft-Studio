@@ -77,6 +77,7 @@ export function AccountPanel({ onClose }: { onClose: () => void }) {
   const user = useProjectStore((s) => s.user);
   const saveStatus = useProjectStore((s) => s.saveStatus);
   const [renew, setRenew] = useState(false);
+  const [expired, setExpired] = useState(false);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -98,14 +99,13 @@ export function AccountPanel({ onClose }: { onClose: () => void }) {
     }
   }
   useEffect(() => {
-    if (user)
-      void getUsage(user)
-        .then(setUsage)
-        .catch((err) => setError(err.message));
-    if (user?.role !== "admin") return;
-    void listUsers(user)
-      .then(setMembers)
-      .catch((err) => setError(err.message));
+    if (!user) return;
+    function failed(err: Error) {
+      if (err instanceof CloudError && err.status === 401) setExpired(true);
+      setError(err.message);
+    }
+    void getUsage(user).then(setUsage).catch(failed);
+    if (user.role === "admin") void listUsers(user).then(setMembers).catch(failed);
   }, [user]);
 
   async function exit() {
@@ -117,11 +117,11 @@ export function AccountPanel({ onClose }: { onClose: () => void }) {
     }
     try {
       await logout(user);
+      writeLocal("studio-account", "");
     } catch (err) {
       if (!(err instanceof CloudError && err.status === 401)) throw err;
     }
     useProjectStore.setState({ saveStatus: "saved" });
-    writeLocal("studio-account", "");
     window.location.reload();
   }
 
@@ -193,7 +193,7 @@ export function AccountPanel({ onClose }: { onClose: () => void }) {
             )}
           </div>
           <div className="flex gap-2">
-            {saveStatus === "error" && (
+            {(expired || saveStatus === "error") && (
               <button
                 type="button"
                 disabled={busy}
@@ -318,7 +318,8 @@ export function AccountPanel({ onClose }: { onClose: () => void }) {
             event.preventDefault();
             void run(async () => {
               if (user) {
-                await login(user.username, password);
+                const account = await login(user.username, password);
+                writeLocal("studio-account", account.id);
                 await flushProject();
                 onClose();
               } else {

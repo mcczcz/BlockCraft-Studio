@@ -6,6 +6,8 @@ import type { getAiModel } from "./client.js";
 import { BillingError } from "./pricing.js";
 import { BEDROCK_SYSTEM_PROMPT, createBedrockAiTools, issueSummary } from "./tools.js";
 
+export class PlanError extends Error {}
+
 interface RequestContext {
   prompt: string;
   planOnly?: boolean;
@@ -72,11 +74,11 @@ export async function executeAssistant(
       try {
         proposal = JSON.parse(result.text.trim().replace(/^```(?:json)?\s*|\s*```$/gi, ""));
       } catch {
-        throw new Error("模型没有返回有效计划，请调整需求后重试。");
+        throw new PlanError("模型没有返回有效计划，请调整需求后重试。");
       }
     }
     const plan = schema.safeParse(proposal);
-    if (!plan.success) throw new Error("计划格式不正确，请重新生成。");
+    if (!plan.success) throw new PlanError("计划格式不正确，请重新生成。");
     return { plan: plan.data.steps };
   }
   let remaining = maxSteps;
