@@ -89,15 +89,9 @@ export function App({ localOnly }: { localOnly: boolean }) {
       if (key !== "z" && key !== "y") return;
       const target = event.target;
       if (
-        target instanceof HTMLElement &&
-        target.closest("[data-pixel-editor]") &&
-        (target.closest("canvas") || !target.closest("input,textarea,[contenteditable=true]"))
-      )
-        return;
-      if (
-        target instanceof HTMLElement &&
-        target.closest("input,textarea,[contenteditable=true]") &&
-        !target.closest("[data-project-editor]")
+        target instanceof Element &&
+        (target.closest(".monaco-editor, [data-pixel-editor], input, textarea, select") ||
+          (target instanceof HTMLElement && target.isContentEditable))
       )
         return;
       event.preventDefault();
@@ -325,12 +319,6 @@ export function App({ localOnly }: { localOnly: boolean }) {
             <main
               key={projectId}
               className="flex min-h-0 min-w-0 flex-1"
-              data-project-editor={
-                active &&
-                (active.group !== "content" || page.section === "code" || page.section === "edit")
-                  ? true
-                  : undefined
-              }
             >
               {active ? (
                 <active.View

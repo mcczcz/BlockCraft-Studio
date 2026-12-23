@@ -23,6 +23,7 @@ import { projectCommitChanges, projectCommits, projectFiles, projects, sessions,
 import { accountUsage, quotaFields, quotaSchema, storageUsage } from "./quotas.js";
 import {
   cleanAssets,
+  cleanReplacedAssets,
   fileBatches,
   hydrateSnapshot,
   metadataBytes,
@@ -214,9 +215,11 @@ export function cloudRoutes(entrySchema: z.ZodType<VfsEntry>) {
       const { projectName, namespace, selectedPath, patch, revision, commitMessage } = input.data;
       const owned = and(eq(projects.id, id), eq(projects.ownerId, ownerId));
       const created: string[] = [];
+      const replaced: string[] = [];
       const metadata = { name: projectName, namespace, selectedPath };
       const incomingBytes = metadataBytes(metadata) + patchBytes(patch);
-      const saved = await getDb()
+      const db = getDb();
+      const saved = await db
         .transaction(async (tx) => {
           const { usedBytes, storageMiB } = await storageUsage(tx, ownerId);
           const [old] = await tx.select().from(projects).where(owned).for("update");
@@ -228,6 +231,7 @@ export function cloudRoutes(entrySchema: z.ZodType<VfsEntry>) {
             for (const paths of fileBatches(patch)) {
               const previous = await storedFileUsage(tx, id, paths);
               growth -= previous.bytes;
+              replaced.push(...previous.keys);
             }
           }
           if (growth > 0 && usedBytes + growth > storageMiB * 1024 * 1024) {
@@ -280,6 +284,11 @@ export function cloudRoutes(entrySchema: z.ZodType<VfsEntry>) {
         return c.json({ error: "云端已有更新，请另存副本以保留当前修改。" }, 409);
       }
       if ("error" in saved) return c.json(saved, 413);
+      if (replaced.length) {
+        await cleanReplacedAssets(db, replaced).catch((error) => {
+          console.warn("项目已保存，旧素材引用检查失败，已保留未确认的素材。", error);
+        });
+      }
       return c.json({ ...saved, updatedAt: saved.updatedAt.getTime() });
     },
   );

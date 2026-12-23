@@ -3,9 +3,11 @@ import {
   bigint,
   boolean,
   date,
+  foreignKey,
   index,
   integer,
   jsonb,
+  type PgTableExtraConfigValue,
   pgTable,
   primaryKey,
   text,
@@ -58,7 +60,14 @@ export const projects = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
-  (table) => [index("projects_owner_updated_idx").on(table.ownerId, table.updatedAt)],
+  (table): PgTableExtraConfigValue[] => [
+    index("projects_owner_updated_idx").on(table.ownerId, table.updatedAt),
+    foreignKey({
+      name: "projects_current_commit_fk",
+      columns: [table.currentCommitId],
+      foreignColumns: [projectCommits.id],
+    }).onDelete("set null"),
+  ],
 );
 
 export const projectFiles = pgTable(

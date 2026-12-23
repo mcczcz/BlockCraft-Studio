@@ -13,6 +13,7 @@ import {
   setQuotas,
   setUserDisabled,
 } from "../store/cloudApi.js";
+import { writeLocal } from "../store/browserStorage.js";
 import { flushProject, useProjectStore } from "../store/projectStore.js";
 import { Panel } from "./Panel.js";
 
@@ -120,7 +121,7 @@ export function AccountPanel({ onClose }: { onClose: () => void }) {
       if (!(err instanceof CloudError && err.status === 401)) throw err;
     }
     useProjectStore.setState({ saveStatus: "saved" });
-    localStorage.setItem("studio-account", "");
+    writeLocal("studio-account", "");
     window.location.reload();
   }
 
@@ -323,7 +324,7 @@ export function AccountPanel({ onClose }: { onClose: () => void }) {
               } else {
                 await flushProject();
                 const account = await login(username, password);
-                localStorage.setItem("studio-account", account.id);
+                writeLocal("studio-account", account.id);
                 window.location.reload();
               }
             });

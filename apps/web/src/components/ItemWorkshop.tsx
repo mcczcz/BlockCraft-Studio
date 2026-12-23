@@ -12,6 +12,7 @@ import {
 } from "@mc-studio/bedrock";
 import { Panel } from "./Panel.js";
 import { ItemChoices } from "./ItemRules.js";
+import { readLocal, writeLocal } from "../store/browserStorage.js";
 import { useProjectStore } from "../store/projectStore.js";
 const titles = {
   copy: "复制物品",
@@ -39,14 +40,32 @@ function suggest(items: RegisteredItemSummary[], id: string) {
     value = base + n++;
   return value;
 }
+function readTemplates(key: string): ItemPreset[] | null {
+  const raw = readLocal(key);
+  if (raw === null) return [];
+  if (raw === undefined) return null;
+  try {
+    const list = JSON.parse(raw);
+    if (
+      Array.isArray(list) &&
+      list.every((t) =>
+        typeof t?.name === "string" &&
+        typeof t.definition?.["minecraft:item"]?.description?.identifier === "string"
+      )
+    ) return list;
+  } catch {
+    // Keep unreadable templates intact rather than overwriting them with an empty list.
+  }
+  return null;
+}
 export function ItemWorkshop({ mode, items, selected, onClose, onOpen }: Props) {
   const user = useProjectStore((s) => s.user);
   const namespace = useProjectStore((s) => s.namespace);
   const applySnapshot = useProjectStore((s) => s.applySnapshot);
   const snapshot = useProjectStore((s) => s.snapshot);
   const storage = "studio-item-templates:" + (user?.id ?? "guest");
-  const [templates, setTemplates] = useState<ItemPreset[]>(() =>
-    JSON.parse(localStorage.getItem(storage) ?? "[]"),
+  const [templates, setTemplates] = useState(() =>
+    mode === "save" || mode === "templates" ? readTemplates(storage) : [],
   );
   const [preset, setPreset] = useState(0);
   const [error, setError] = useState("");
@@ -62,12 +81,17 @@ export function ItemWorkshop({ mode, items, selected, onClose, onOpen }: Props) 
         .includes(query.trim().toLowerCase()),
   );
   const gear = mode === "gear";
-  const template = templates[preset];
+  const template = templates?.[preset];
   const sourceId =
     selected?.identifier ?? template?.definition["minecraft:item"].description.identifier ?? "";
   function store(next: ItemPreset[]) {
-    localStorage.setItem(storage, JSON.stringify(next));
+    if (!writeLocal(storage, JSON.stringify(next))) {
+      setError("无法保存个人模板，请检查浏览器存储权限或剩余空间。");
+      return false;
+    }
     setTemplates(next);
+    setError("");
+    return true;
   }
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -81,10 +105,10 @@ export function ItemWorkshop({ mode, items, selected, onClose, onOpen }: Props) 
     try {
       let target = "";
       if (mode === "save" && selected) {
+        if (!templates) return;
         if (!name || templates.some((t) => t.name === name))
           throw new Error("请填写唯一的模板名称。");
-        store([...templates, itemPreset(vfs, selected.path, name)]);
-        onClose();
+        if (store([...templates, itemPreset(vfs, selected.path, name)])) onClose();
         return;
       }
       if (mode === "batch") {
@@ -143,7 +167,12 @@ export function ItemWorkshop({ mode, items, selected, onClose, onOpen }: Props) 
     >
       <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
-          {mode === "templates" &&
+          {templates === null && (
+            <p role="alert" className="text-red-300">
+              无法读取个人模板，请检查浏览器存储权限或模板数据。原数据未被覆盖。
+            </p>
+          )}
+          {mode === "templates" && templates &&
             (template ? (
               <div className="flex gap-2">
                 <select
@@ -163,8 +192,7 @@ export function ItemWorkshop({ mode, items, selected, onClose, onOpen }: Props) 
                   className="action danger"
                   onClick={() => {
                     if (window.confirm("删除模板「" + template.name + "」？")) {
-                      store(templates.filter((t) => t !== template));
-                      setPreset(0);
+                      if (store(templates.filter((t) => t !== template))) setPreset(0);
                     }
                   }}
                 >
@@ -432,7 +460,7 @@ export function ItemWorkshop({ mode, items, selected, onClose, onOpen }: Props) 
                   ? !parts.length
                   : mode === "batch"
                     ? !checked.length
-                    : mode === "templates" && !template
+                    : templates === null || (mode === "templates" && !template)
               }
               className="action primary"
               type="submit"

@@ -36,7 +36,16 @@ function database() {
       request.result.createObjectStore("threads");
     };
     request.onerror = () => reject(request.error);
-    request.onsuccess = () => resolve(request.result);
+    request.onsuccess = () => {
+      const db = request.result;
+      db.onclose = () => {
+        connection = undefined;
+      };
+      resolve(db);
+    };
+  }).catch((error) => {
+    connection = undefined;
+    throw error;
   }));
 }
 

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { VfsPatch, VfsSnapshot } from "@mc-studio/bedrock";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { getDb } from "../db/index.js";
-import { projectFiles } from "../db/schema.js";
+import { projectCommitChanges, projectFiles } from "../db/schema.js";
 import { assetStorage } from "./local.js";
 
 type Transaction = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
@@ -112,6 +112,26 @@ export async function hydrateSnapshot(rows: FileRow[]): Promise<VfsSnapshot> {
     } else throw new Error("云端文件索引损坏。");
   }
   return { version: 1, files };
+}
+
+// Saves always allocate fresh keys. Once the patch commits, only existing file or
+// version references can keep a replaced key alive.
+export async function cleanReplacedAssets(db: ReturnType<typeof getDb>, keys: string[]) {
+  const candidates = [...new Set(keys)];
+  for (let i = 0; i < candidates.length; i += 1000) {
+    const batch = candidates.slice(i, i + 1000);
+    const references = await db
+      .select({ key: projectFiles.assetKey })
+      .from(projectFiles)
+      .where(inArray(projectFiles.assetKey, batch))
+      .union(
+        db.select({ key: projectCommitChanges.assetKey })
+          .from(projectCommitChanges)
+          .where(inArray(projectCommitChanges.assetKey, batch)),
+      );
+    const retained = new Set(references.map((row) => row.key));
+    await cleanAssets(batch.filter((key) => !retained.has(key)));
+  }
 }
 
 export async function cleanAssets(keys: string[]) {

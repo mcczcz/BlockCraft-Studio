@@ -1,6 +1,7 @@
 import type { VfsSnapshot } from "@mc-studio/bedrock";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { retryAnalysis, useProjectStore } from "../../store/projectStore.js";
+import { readLocal, writeLocal } from "../../store/browserStorage.js";
 import { validateDraft } from "../../store/background.js";
 import { type Resolution, type DraftPreview, draftChanges, mergeDraft, previewDraft } from "./draft.js";
 import { type Call, useAssistantHistory } from "./history.js";
@@ -30,8 +31,8 @@ function useModelSelection(userId: string, open: boolean) {
   const key = "studio-ai-" + userId;
   const [models, setModels] = useState<ModelOption[]>([]);
   const [error, setError] = useState("");
-  const [modelId, setModelId] = useState(() => localStorage.getItem(key + "-model"));
-  const [effort, setEffort] = useState(() => localStorage.getItem(key + "-effort") ?? "");
+  const [modelId, setModelId] = useState(() => readLocal(key + "-model"));
+  const [effort, setEffort] = useState(() => readLocal(key + "-effort") ?? "");
   const model = models.find((item) => item.id === modelId) ?? models[0];
   const reasoningEffort = model?.reasoningEfforts.includes(effort) ? effort : "";
 
@@ -56,11 +57,11 @@ function useModelSelection(userId: string, open: boolean) {
 
   function selectModel(id: string) {
     setModelId(id);
-    localStorage.setItem(key + "-model", id);
+    writeLocal(key + "-model", id);
   }
   function selectEffort(value: string) {
     setEffort(value);
-    localStorage.setItem(key + "-effort", value);
+    writeLocal(key + "-effort", value);
   }
   return { models, model, reasoningEffort, selectModel, selectEffort, error };
 }

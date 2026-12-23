@@ -272,7 +272,6 @@ function Composer({ assistant: a }: { assistant: Assistant }) {
             }
           }}
         />
-      ) : (
         <div className="flex flex-col gap-1">
           <button type="button" className="action min-h-8 px-2 text-xs" disabled={!a.canSend}
             onClick={() => void a.submit(true)}>先规划</button>
