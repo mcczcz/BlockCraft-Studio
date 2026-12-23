@@ -3,7 +3,7 @@ import { z } from "zod";
 import { BillingError, unitsPerCent } from "./ai/pricing.js";
 import { getDb } from "./db/index.js";
 import { aiRequests, projects, users } from "./db/schema.js";
-import { projectBytes } from "./storage/snapshot.js";
+import { metadataBytes, storedFileUsage } from "./storage/snapshot.js";
 
 const limit = z.number().int().min(0).max(2147483647);
 export const quotaSchema = z.object({
@@ -35,18 +35,12 @@ export async function storageUsage(tx: Transaction, ownerId: string) {
   const owned = eq(projects.ownerId, ownerId);
   // Older projects have no recorded size. Read their asset sizes only once.
   const legacy = await tx
-    .select({ id: projects.id })
+    .select()
     .from(projects)
     .where(and(owned, isNull(projects.storageBytes)));
-  for (const { id } of legacy) {
-    const [row] = await tx.select().from(projects).where(eq(projects.id, id));
-    if (!row) continue;
-    const storageBytes = await projectBytes(
-      row.name,
-      row.namespace,
-      row.selectedPath,
-      row.vfsSnapshot,
-    );
+  for (const row of legacy) {
+    const { id } = row;
+    const storageBytes = metadataBytes(row) + (await storedFileUsage(tx, id)).bytes;
     await tx.update(projects).set({ storageBytes }).where(eq(projects.id, id));
   }
   const [total] = await tx

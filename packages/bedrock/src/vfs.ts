@@ -1,4 +1,4 @@
-import type { VfsEntry, VfsSnapshot } from "./types.js";
+import type { VfsEntry, VfsPatch, VfsSnapshot } from "./types.js";
 
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder("utf-8", { fatal: false });
@@ -34,6 +34,27 @@ export function base64ToBytes(base64: string): Uint8Array {
     bytes[i] = binary.charCodeAt(i);
   }
   return bytes;
+}
+
+function sameEntry(a?: VfsEntry, b?: VfsEntry): boolean {
+  if (!a || !b) return a === b;
+  return a.kind === "text"
+    ? b.kind === "text" && a.content === b.content
+    : b.kind === "binary" && a.base64 === b.base64;
+}
+
+export function diffVfsSnapshots(base: VfsSnapshot, next: VfsSnapshot): VfsPatch {
+  const files: VfsPatch["files"] = Object.create(null);
+  if (base !== next) {
+    for (const path of Object.keys(next.files)) {
+      const entry = next.files[path];
+      if (entry && !sameEntry(base.files[path], entry)) files[path] = entry;
+    }
+    for (const path of Object.keys(base.files)) {
+      if (!Object.hasOwn(next.files, path)) files[path] = null;
+    }
+  }
+  return { version: 1, files };
 }
 
 export class VirtualFileSystem {

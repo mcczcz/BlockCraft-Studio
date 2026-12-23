@@ -149,6 +149,7 @@ export const useProjectStore = create<ProjectState>((set, get) => {
 
   function switchProject(projectId: string, project: ProjectData, revision: string | null = null) {
     lastEdit.key = "";
+    cloudBase = revision ? project.snapshot : undefined;
     set({
       ...restore(capture(project)),
       focusRange: undefined,
@@ -329,13 +330,14 @@ export const useProjectStore = create<ProjectState>((set, get) => {
 // Serialize writes so each edit uses the revision returned by the preceding save.
 let pending: Promise<void> | undefined;
 let timer: number | undefined;
+let cloudBase: VfsSnapshot | undefined;
 export async function flushProject(): Promise<void> {
   window.clearTimeout(timer);
   while (pending) await pending;
   const state = useProjectStore.getState();
   if (state.saveStatus === "saved") return;
   const write = state.user
-    ? saveCloudProject(state.user, state.projectId, capture(state), state.revision)
+    ? saveCloudProject(state.user, state.projectId, capture(state), state.revision, cloudBase)
     : saveProject(state.projectId, capture(state));
   pending = write
     .then((summary) => {
@@ -349,6 +351,7 @@ export async function flushProject(): Promise<void> {
             ? "saved"
             : "pending",
       }));
+      if (state.user) cloudBase = state.snapshot;
     })
     .catch((err) => {
       const saveError = state.user
@@ -384,6 +387,27 @@ export async function saveConflictCopy() {
   await flushProject();
 }
 
+export async function commitCloudVersion(message: string) {
+  await flushProject();
+  const state = useProjectStore.getState();
+  if (!state.user) throw new Error("登录后才能创建云端提交。");
+  const summary = await saveCloudProject(
+    state.user,
+    state.projectId,
+    capture(state),
+    state.revision,
+    cloudBase,
+    message,
+  );
+  cloudBase = state.snapshot;
+  useProjectStore.setState({
+    recent: [summary, ...state.recent.filter((item) => item.id !== summary.id)],
+    revision: summary.revision,
+    saveStatus: "saved",
+    saveError: "",
+  });
+}
+
 export async function initializeProjects() {
   const user = await currentUser().catch(() => null);
   useProjectStore.setState({ user });
@@ -393,6 +417,7 @@ export async function initializeProjects() {
     useProjectStore.setState({ recent });
     if (latest) {
       const project = user ? await readCloudProject(user, latest.id) : await readProject(latest.id);
+      cloudBase = user ? project.snapshot : undefined;
       useProjectStore.setState({
         ...restore(capture(project)),
         projectId: latest.id,

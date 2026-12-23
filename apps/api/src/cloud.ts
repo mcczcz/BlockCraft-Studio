@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { TARGET_BEDROCK_VERSION, type VfsSnapshot, normalizeVfsPath } from "@mc-studio/bedrock";
-import { and, desc, eq } from "drizzle-orm";
+import {
+  TARGET_BEDROCK_VERSION,
+  type VfsEntry,
+  type VfsPatch,
+  normalizeVfsPath,
+} from "@mc-studio/bedrock";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
@@ -14,9 +19,17 @@ import {
   verifyPassword,
 } from "./auth.js";
 import { getDb } from "./db/index.js";
-import { projects, sessions, users } from "./db/schema.js";
+import { projectCommitChanges, projectCommits, projectFiles, projects, sessions, users } from "./db/schema.js";
 import { accountUsage, quotaFields, quotaSchema, storageUsage } from "./quotas.js";
-import { cleanAssets, hydrateSnapshot, persistSnapshot, projectBytes } from "./storage/snapshot.js";
+import {
+  cleanAssets,
+  fileBatches,
+  hydrateSnapshot,
+  metadataBytes,
+  patchBytes,
+  persistPatch,
+  storedFileUsage,
+} from "./storage/snapshot.js";
 
 const summary = {
   id: projects.id,
@@ -29,26 +42,31 @@ const account = { ...publicFields, disabled: users.disabled, ...quotaFields };
 const uuid = z.string().uuid();
 const loginAttempts = new Map<string, number>();
 
-function validFiles(snapshot: VfsSnapshot) {
+function validPatch(patch: VfsPatch) {
   try {
-    return Object.entries(snapshot.files).every(
+    return Object.entries(patch.files).every(
       ([path, file]) =>
         normalizeVfsPath(path) === path &&
-        (file.kind === "text" || z.string().base64().safeParse(file.base64).success),
+        (file === null || file.kind === "text" || z.string().base64().safeParse(file.base64).success),
     );
   } catch {
     return false;
   }
 }
 
-export function cloudRoutes(snapshotSchema: z.ZodType<VfsSnapshot>) {
-  const projectSchema = z.object({
-    projectName: z.string().min(1),
-    namespace: z.string().min(1),
-    selectedPath: z.string().nullable(),
-    snapshot: snapshotSchema.refine(validFiles),
-    revision: uuid.nullable(),
-  });
+export function cloudRoutes(entrySchema: z.ZodType<VfsEntry>) {
+  const projectSchema = z
+    .object({
+      projectName: z.string().min(1),
+      namespace: z.string().min(1),
+      selectedPath: z.string().nullable(),
+      patch: z
+        .object({ version: z.literal(1), files: z.record(z.string(), entrySchema.nullable()) })
+        .refine(validPatch),
+      revision: uuid.nullable(),
+      commitMessage: z.string().trim().min(1).max(200).optional(),
+    })
+    .strict();
   type User = NonNullable<Awaited<ReturnType<typeof currentUser>>>;
   const api = new Hono<{ Variables: { user: User } }>();
   api.onError((err, c) => {
@@ -168,11 +186,12 @@ export function cloudRoutes(snapshotSchema: z.ZodType<VfsSnapshot>) {
         .where(and(eq(projects.id, id), eq(projects.ownerId, c.var.user.id)))
         .for("share");
       if (!row) return null;
+      const rows = await tx.select().from(projectFiles).where(eq(projectFiles.projectId, id));
       return {
         projectName: row.name,
         namespace: row.namespace,
         selectedPath: row.selectedPath,
-        snapshot: await hydrateSnapshot(row.vfsSnapshot),
+        snapshot: await hydrateSnapshot(rows),
         revision: row.revision,
       };
     });
@@ -192,61 +211,141 @@ export function cloudRoutes(snapshotSchema: z.ZodType<VfsSnapshot>) {
       const input = projectSchema.safeParse(await c.req.json());
       if (!uuid.safeParse(id).success || !input.success)
         return c.json({ error: "项目数据格式错误。" }, 400);
-      const { projectName, namespace, selectedPath, snapshot, revision } = input.data;
-      const storageBytes = await projectBytes(projectName, namespace, selectedPath, snapshot);
+      const { projectName, namespace, selectedPath, patch, revision, commitMessage } = input.data;
       const owned = and(eq(projects.id, id), eq(projects.ownerId, ownerId));
       const created: string[] = [];
-      const obsolete: string[] = [];
-      const saved = await getDb().transaction(async (tx) => {
-        const { usedBytes, storageMiB } = await storageUsage(tx, ownerId);
-        const [old] = await tx.select().from(projects).where(owned).for("update");
-        if ((old?.revision ?? null) !== revision) return null;
-        const growth = storageBytes - (old?.storageBytes ?? 0);
-        if (growth > 0 && usedBytes + growth > storageMiB * 1024 * 1024) {
-          return { error: `云端空间不足（配额 ${storageMiB} MiB）。请缩减项目或联系管理员增加额度。` };
-        }
-        const stored = await persistSnapshot(
-          ownerId,
-          id,
-          snapshot,
-          old?.vfsSnapshot,
-          created,
-        );
-        const values = {
-          name: projectName,
-          namespace,
-          selectedPath,
-          vfsSnapshot: stored,
-          storageBytes,
-          targetVersion: TARGET_BEDROCK_VERSION,
-          revision: randomUUID(),
-          updatedAt: new Date(),
-        };
-        if (!old) {
-          const [row] = await tx
-            .insert(projects)
-            .values({ ...values, id, ownerId })
-            .onConflictDoNothing()
-            .returning(summary);
+      const metadata = { name: projectName, namespace, selectedPath };
+      const incomingBytes = metadataBytes(metadata) + patchBytes(patch);
+      const saved = await getDb()
+        .transaction(async (tx) => {
+          const { usedBytes, storageMiB } = await storageUsage(tx, ownerId);
+          const [old] = await tx.select().from(projects).where(owned).for("update");
+          if ((old?.revision ?? null) !== revision) return null;
+
+          let growth = incomingBytes;
+          if (old) {
+            growth -= metadataBytes(old);
+            for (const paths of fileBatches(patch)) {
+              const previous = await storedFileUsage(tx, id, paths);
+              growth -= previous.bytes;
+            }
+          }
+          if (growth > 0 && usedBytes + growth > storageMiB * 1024 * 1024) {
+            return {
+              error: `云端空间不足（配额 ${storageMiB} MiB）。请缩减项目或联系管理员增加额度。`,
+            };
+          }
+          const values = {
+            ...metadata,
+            storageBytes: (old?.storageBytes ?? 0) + growth,
+            targetVersion: TARGET_BEDROCK_VERSION,
+            revision: randomUUID(),
+            updatedAt: new Date(),
+          };
+          const [row] = old
+            ? await tx.update(projects).set(values).where(owned).returning(summary)
+            : await tx
+                .insert(projects)
+                .values({ ...values, id, ownerId })
+                .onConflictDoNothing()
+                .returning(summary);
+          if (!row) return null;
+          await persistPatch(tx, ownerId, id, patch, created);
+          if (!commitMessage) return row;
+          const commit = await tx.insert(projectCommits).values({
+            projectId: id,
+            parentId: old?.currentCommitId ?? null,
+            message: commitMessage ?? "自动保存",
+            projectName,
+            namespace,
+            selectedPath,
+            fullSnapshot: true,
+            createdBy: ownerId,
+          }).returning({ id: projectCommits.id });
+          const commitId = commit[0]?.id;
+          if (!commitId) throw new Error("无法创建云端提交。");
+          const changedPaths = (await tx.select({ path: projectFiles.path }).from(projectFiles).where(eq(projectFiles.projectId, id))).map((row) => row.path);
+          if (changedPaths.length) {
+            const rows = await tx.select().from(projectFiles).where(
+              and(eq(projectFiles.projectId, id), inArray(projectFiles.path, changedPaths)),
+            );
+            const byPath = new Map(rows.map((row) => [row.path, row]));
+            await tx.insert(projectCommitChanges).values(changedPaths.map((path) => {
+              const entry = byPath.get(path);
+              return entry
+                ? { commitId, path, kind: entry.kind, content: entry.content, assetKey: entry.assetKey, deleted: false }
+                : { commitId, path, kind: null, content: null, assetKey: null, deleted: true };
+            }));
+          }
+          await tx.update(projects).set({ currentCommitId: commitId }).where(owned);
           return row;
-        }
-        for (const [path, file] of Object.entries(old.vfsSnapshot.files)) {
-          if (file.kind === "binary" && file !== stored.files[path]) obsolete.push(file.key);
-        }
-        const [row] = await tx.update(projects).set(values).where(owned).returning(summary);
-        return row;
-      }).catch(async (error) => {
-        await cleanAssets(created);
-        throw error;
-      });
+        })
+        .catch(async (error) => {
+          await cleanAssets(created);
+          throw error;
+        });
       if (!saved) {
-        await cleanAssets(created);
         return c.json({ error: "云端已有更新，请另存副本以保留当前修改。" }, 409);
       }
       if ("error" in saved) return c.json(saved, 413);
-      await cleanAssets(obsolete);
       return c.json({ ...saved, updatedAt: saved.updatedAt.getTime() });
     },
   );
+  api.get("/projects/:id/commits", async (c) => {
+    const id = c.req.param("id");
+    if (!uuid.safeParse(id).success) return c.json({ error: "项目编号错误。" }, 400);
+    const rows = await getDb().select({
+      id: projectCommits.id,
+      parentId: projectCommits.parentId,
+      message: projectCommits.message,
+      projectName: projectCommits.projectName,
+      namespace: projectCommits.namespace,
+      selectedPath: projectCommits.selectedPath,
+      createdAt: projectCommits.createdAt,
+    }).from(projectCommits).innerJoin(projects, eq(projectCommits.projectId, projects.id))
+      .where(and(eq(projectCommits.projectId, id), eq(projects.ownerId, c.var.user.id)))
+      .orderBy(desc(projectCommits.createdAt));
+    return c.json(rows.map((row) => ({ ...row, createdAt: row.createdAt.getTime() })));
+  });
+  api.get("/projects/:id/commits/:commitId", async (c) => {
+    const id = c.req.param("id");
+    const commitId = c.req.param("commitId");
+    if (!uuid.safeParse(id).success || !uuid.safeParse(commitId).success)
+      return c.json({ error: "提交编号错误。" }, 400);
+    const commits = await getDb().select().from(projectCommits).innerJoin(projects, eq(projectCommits.projectId, projects.id))
+      .where(and(eq(projectCommits.projectId, id), eq(projects.ownerId, c.var.user.id))).orderBy(projectCommits.createdAt);
+    const targetIndex = commits.findIndex(({ project_commits: row }) => row.id === commitId);
+    if (targetIndex < 0) return c.json({ error: "找不到云端提交。" }, 404);
+    const target = commits[targetIndex];
+    if (!target) return c.json({ error: "找不到云端提交。" }, 404);
+    const history = commits.slice(0, targetIndex + 1);
+    const changes = await getDb().select().from(projectCommitChanges).where(
+      inArray(projectCommitChanges.commitId, history.map(({ project_commits: row }) => row.id)),
+    );
+    const files = new Map<string, typeof projectFiles.$inferSelect>();
+    for (const { project_commits: commit } of history) {
+      if (commit.fullSnapshot) files.clear();
+      for (const change of changes.filter((item) => item.commitId === commit.id)) {
+        if (change.deleted) files.delete(change.path);
+        else files.set(change.path, {
+          projectId: id,
+          path: change.path,
+          kind: change.kind as "text" | "binary",
+          content: change.content,
+          assetKey: change.assetKey,
+        });
+      }
+    }
+    return c.json({
+      projectName: target.project_commits.projectName,
+      namespace: target.project_commits.namespace,
+      selectedPath: target.project_commits.selectedPath,
+      snapshot: await hydrateSnapshot([...files.values()]),
+      revision: target.projects.revision,
+      commitId,
+      message: target.project_commits.message,
+      createdAt: target.project_commits.createdAt.getTime(),
+    });
+  });
   return api;
 }

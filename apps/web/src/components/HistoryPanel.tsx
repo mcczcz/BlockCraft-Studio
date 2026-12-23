@@ -1,8 +1,9 @@
-import { RotateCcw } from "lucide-react";
+import { GitCommit, RotateCcw } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { type HistoryKey, historyLimit, listVersions, readVersion } from "../store/history.js";
+import { listCloudCommits, readCloudCommit, type CloudCommit } from "../store/cloudApi.js";
 import type { ProjectData } from "../store/projectDatabase.js";
-import { useProjectStore } from "../store/projectStore.js";
+import { commitCloudVersion, useProjectStore } from "../store/projectStore.js";
 import { Panel } from "./Panel.js";
 import { SnapshotDiff, changedPaths } from "./SnapshotDiff.js";
 
@@ -13,10 +14,13 @@ export function HistoryPanel({
   const { user, projectId, projectName, namespace, snapshot, restoreVersion, historyError } =
     useProjectStore();
   const [keys, setKeys] = useState<HistoryKey[]>();
+  const [commits, setCommits] = useState<CloudCommit[]>();
   const [index, setIndex] = useState(0);
   const [version, setVersion] = useState<ProjectData>();
   const [failed, setFailed] = useState(false);
   const [confirm, setConfirm] = useState(false);
+  const [message, setMessage] = useState("");
+  const [commitBusy, setCommitBusy] = useState(false);
   const paths = useMemo(
     () => (version ? changedPaths(snapshot, version.snapshot) : []),
     [snapshot, version],
@@ -25,23 +29,20 @@ export function HistoryPanel({
     version && (version.projectName !== projectName || version.namespace !== namespace);
   useEffect(() => {
     let active = true;
-    listVersions({ user, projectId }).then(
-      (list) => {
-        if (active) setKeys(list);
-      },
-      () => {
-        if (active) setFailed(true);
-      },
+    (user ? listCloudCommits(user, projectId) : listVersions({ user, projectId })).then(
+      (list) => user ? setCommits(list as CloudCommit[]) : setKeys(list as HistoryKey[]),
+      () => { if (active) setFailed(true); },
     );
     return () => {
       active = false;
     };
   }, [user, projectId]);
   useEffect(() => {
+    const commit = commits?.[index];
     const key = keys?.[index];
-    if (!key) return;
+    if (!commit && !key) return;
     let active = true;
-    readVersion(key).then(
+    (user ? readCloudCommit(user, projectId, commit!.id) : readVersion(key!)).then(
       (data) => {
         if (active) setVersion(data);
       },
@@ -52,7 +53,7 @@ export function HistoryPanel({
     return () => {
       active = false;
     };
-  }, [keys, index]);
+  }, [keys, commits, index, user, projectId]);
 
   return (
     <Panel title="历史版本" layout="picker" onClose={onClose}>
@@ -60,15 +61,24 @@ export function HistoryPanel({
         <div>
           <h3 className="break-all font-semibold">{projectName}</h3>
           <p className="mt-1 text-xs leading-relaxed text-zinc-400">
-            当前浏览器为此项目保留最近 {historyLimit} 个编辑前的版本。清除网站数据会删除历史记录。
+            {user ? "云端提交会保留项目的版本记录，可用于对比和恢复。" : `当前浏览器为此项目保留最近 ${historyLimit} 个编辑前的版本。清除网站数据会删除历史记录。`}
           </p>
         </div>
+        {user && <div className="flex gap-2">
+          <input className="control min-w-0 flex-1" value={message} onChange={(e) => setMessage(e.target.value)} placeholder="提交说明，例如：完成红宝石剑" />
+          <button type="button" className="action primary" disabled={commitBusy || !message.trim()} onClick={() => void (async () => {
+            setCommitBusy(true);
+            try { await commitCloudVersion(message.trim()); setMessage(""); setCommits(await listCloudCommits(user, projectId)); }
+            catch (err) { setFailed(true); }
+            finally { setCommitBusy(false); }
+          })()}><GitCommit size={16} />提交</button>
+        </div>}
         {historyError && (
           <p role="alert" className="text-amber-300">
             最近的历史版本保存失败，请检查浏览器存储空间。
           </p>
         )}
-        {!!keys?.length && (
+        {!!(user ? commits?.length : keys?.length) && (
           <label className="grid gap-2">
             <span>对比当前项目与以下版本</span>
             <select
@@ -81,12 +91,13 @@ export function HistoryPanel({
                 setFailed(false);
               }}
             >
-              {keys.map((key, i) => (
-                <option key={key[3]} value={i}>
-                  {new Date(key[2]).toLocaleString("zh-CN")} ·{" "}
-                  {i === 0 ? "最近一次编辑前" : `前 ${i + 1} 版`}
+              {(user ? commits : keys)?.map((item, i) => {
+                const label = user ? (item as CloudCommit).message : i === 0 ? "最近一次编辑前" : `前 ${i + 1} 版`;
+                const time = user ? (item as CloudCommit).createdAt : (item as HistoryKey)[2];
+                return <option key={user ? (item as CloudCommit).id : (item as HistoryKey)[3]} value={i}>
+                  {new Date(time).toLocaleString("zh-CN")} · {label}
                 </option>
-              ))}
+              })}
             </select>
           </label>
         )}
@@ -94,7 +105,7 @@ export function HistoryPanel({
           <p role="alert" className="text-red-300">
             读取历史失败，请重新打开历史版本。
           </p>
-        ) : keys?.length === 0 ? (
+        ) : (user ? commits?.length === 0 : keys?.length === 0) ? (
           <p className="rounded-xl border border-dashed border-ink/12 p-8 text-center text-zinc-400">
             还没有历史版本。编辑项目后会自动记录。
           </p>

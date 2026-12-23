@@ -15,6 +15,20 @@
       "when": 1797959401032,
       "tag": "0001_account_quotas",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798045800000,
+      "tag": "0002_project_files",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798132200000,
+      "tag": "0003_project_commits",
+      "breakpoints": true
     }
   ]
 }

@@ -7,11 +7,11 @@ import {
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uuid,
 } from "drizzle-orm/pg-core";
-import type { StoredSnapshot } from "../storage/snapshot.js";
 
 export const users = pgTable("users", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -51,14 +51,58 @@ export const projects = pgTable(
     ownerId: uuid("owner_id")
       .notNull()
       .references(() => users.id),
-    vfsSnapshot: jsonb("vfs_snapshot").$type<StoredSnapshot>().notNull(),
-    storageBytes: integer("storage_bytes"),
+    storageBytes: bigint("storage_bytes", { mode: "number" }),
     selectedPath: text("selected_path"),
+    currentCommitId: uuid("current_commit_id"),
     revision: uuid("revision").defaultRandom().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [index("projects_owner_updated_idx").on(table.ownerId, table.updatedAt)],
+);
+
+export const projectFiles = pgTable(
+  "project_files",
+  {
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    path: text("path").notNull(),
+    kind: text("kind", { enum: ["text", "binary"] }).notNull(),
+    content: text("content"),
+    assetKey: text("asset_key"),
+  },
+  (table) => [primaryKey({ columns: [table.projectId, table.path], name: "project_files_pk" })],
+);
+
+export const projectCommits = pgTable(
+  "project_commits",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+    parentId: uuid("parent_id"),
+    message: text("message").notNull(),
+    projectName: text("project_name").notNull(),
+    namespace: text("namespace").notNull(),
+    selectedPath: text("selected_path"),
+    fullSnapshot: boolean("full_snapshot").notNull().default(true),
+    createdBy: uuid("created_by").notNull().references(() => users.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index("project_commits_project_created_idx").on(table.projectId, table.createdAt)],
+);
+
+export const projectCommitChanges = pgTable(
+  "project_commit_changes",
+  {
+    commitId: uuid("commit_id").notNull().references(() => projectCommits.id, { onDelete: "cascade" }),
+    path: text("path").notNull(),
+    kind: text("kind", { enum: ["text", "binary"] }),
+    content: text("content"),
+    assetKey: text("asset_key"),
+    deleted: boolean("deleted").notNull().default(false),
+  },
+  (table) => [primaryKey({ columns: [table.commitId, table.path], name: "project_commit_changes_pk" })],
 );
 
 export const projectSnapshots = pgTable("project_snapshots", {

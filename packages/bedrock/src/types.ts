@@ -14,6 +14,12 @@ export interface VfsSnapshot {
   files: Record<string, VfsEntry>;
 }
 
+/** Files changed since a known snapshot. A null entry removes the file. */
+export interface VfsPatch {
+  version: 1;
+  files: Record<string, VfsEntry | null>;
+}
+
 export interface AddonProjectMeta {
   name: string;
   description: string;

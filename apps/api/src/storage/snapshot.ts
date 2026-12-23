@@ -1,66 +1,115 @@
-import { type VfsSnapshot } from "@mc-studio/bedrock";
 import { randomUUID } from "node:crypto";
+import type { VfsPatch, VfsSnapshot } from "@mc-studio/bedrock";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import type { getDb } from "../db/index.js";
+import { projectFiles } from "../db/schema.js";
 import { assetStorage } from "./local.js";
 
-type StoredBinary = { kind: "binary"; key: string };
-type StoredText = { kind: "text"; content: string };
-export type StoredSnapshot = { version: 1; files: Record<string, StoredText | StoredBinary> };
+type Transaction = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
+type FileRow = typeof projectFiles.$inferSelect;
+type Metadata = { name: string; namespace: string; selectedPath: string | null };
 
-export async function projectBytes(
-  name: string,
-  namespace: string,
-  selectedPath: string | null,
-  snapshot: VfsSnapshot | StoredSnapshot,
-) {
-  let size =
-    Buffer.byteLength(name) + Buffer.byteLength(namespace) + Buffer.byteLength(selectedPath ?? "");
-  for (const [path, file] of Object.entries(snapshot.files)) {
-    size += Buffer.byteLength(path);
-    if (file.kind === "text") size += Buffer.byteLength(file.content);
-    else if ("base64" in file) size += Buffer.byteLength(file.base64, "base64");
-    else size += await assetStorage.size(file.key);
-  }
-  return size;
+export function metadataBytes({ name, namespace, selectedPath }: Metadata) {
+  return Buffer.byteLength(name) + Buffer.byteLength(namespace) + Buffer.byteLength(selectedPath ?? "");
 }
 
-export async function persistSnapshot(
+// No paths means a one-time size backfill. An empty list means a metadata-only save.
+export async function storedFileUsage(tx: Transaction, projectId: string, paths?: string[]) {
+  let bytes = 0;
+  const keys: string[] = [];
+  if (paths?.length === 0) return { bytes, keys };
+  const rows = await tx
+    .select({
+      path: projectFiles.path,
+      textBytes: sql<number | null>`octet_length(${projectFiles.content})`,
+      assetKey: projectFiles.assetKey,
+    })
+    .from(projectFiles)
+    .where(
+      and(
+        eq(projectFiles.projectId, projectId),
+        paths ? inArray(projectFiles.path, paths) : undefined,
+      ),
+    );
+  for (const { path, textBytes, assetKey } of rows) {
+    bytes += Buffer.byteLength(path);
+    if (assetKey !== null) {
+      keys.push(assetKey);
+      bytes += await assetStorage.size(assetKey);
+    } else if (textBytes !== null) bytes += textBytes;
+    else throw new Error("云端文件索引损坏。");
+  }
+  return { bytes, keys };
+}
+
+export function patchBytes(patch: VfsPatch) {
+  let bytes = 0;
+  for (const [path, file] of Object.entries(patch.files)) {
+    if (!file) continue;
+    bytes += Buffer.byteLength(path);
+    bytes += file.kind === "text"
+      ? Buffer.byteLength(file.content)
+      : Buffer.byteLength(file.base64, "base64");
+  }
+  return bytes;
+}
+
+// Bound the number of SQL parameters for large imports and directory changes.
+export function* fileBatches(patch: VfsPatch) {
+  const paths = Object.keys(patch.files);
+  for (let i = 0; i < paths.length; i += 1000) yield paths.slice(i, i + 1000);
+}
+
+export async function persistPatch(
+  tx: Transaction,
   ownerId: string,
   projectId: string,
-  snapshot: VfsSnapshot,
-  previous: StoredSnapshot | undefined,
+  patch: VfsPatch,
   newKeys: string[],
-): Promise<StoredSnapshot> {
-  const files: StoredSnapshot["files"] = {};
-  for (const [filePath, entry] of Object.entries(snapshot.files)) {
-    if (entry.kind === "text") files[filePath] = entry;
-    else {
-      const old = previous?.files[filePath];
-      const bytes = Buffer.from(entry.base64, "base64");
-      if (old?.kind === "binary") {
-        const stored = await assetStorage.get(old.key);
-        if (stored && bytes.equals(stored)) {
-          files[filePath] = old;
-          continue;
-        }
+) {
+  for (const paths of fileBatches(patch)) {
+    const removed: string[] = [];
+    const rows: FileRow[] = [];
+    for (const path of paths) {
+      const entry = patch.files[path];
+      if (!entry) {
+        removed.push(path);
+      } else if (entry.kind === "text") {
+        rows.push({ projectId, path, kind: entry.kind, content: entry.content, assetKey: null });
+      } else {
+        const assetKey = `users/${ownerId}/projects/${projectId}/${randomUUID()}`;
+        newKeys.push(assetKey);
+        await assetStorage.put(assetKey, Buffer.from(entry.base64, "base64"));
+        rows.push({ projectId, path, kind: entry.kind, content: null, assetKey });
       }
-      const key = "users/" + ownerId + "/projects/" + projectId + "/" + randomUUID();
-      newKeys.push(key);
-      await assetStorage.put(key, bytes);
-      files[filePath] = { kind: "binary", key };
+    }
+    if (removed.length) {
+      await tx.delete(projectFiles).where(
+        and(eq(projectFiles.projectId, projectId), inArray(projectFiles.path, removed)),
+      );
+    }
+    if (rows.length) {
+      await tx.insert(projectFiles).values(rows).onConflictDoUpdate({
+        target: [projectFiles.projectId, projectFiles.path],
+        set: {
+          kind: sql`excluded.kind`,
+          content: sql`excluded.content`,
+          assetKey: sql`excluded.asset_key`,
+        },
+      });
     }
   }
-  return { version: 1, files };
 }
 
-export async function hydrateSnapshot(snapshot: StoredSnapshot): Promise<VfsSnapshot> {
-  const files: VfsSnapshot["files"] = {};
-  for (const [filePath, entry] of Object.entries(snapshot.files)) {
-    if (entry.kind === "text") files[filePath] = entry;
-    else {
-      const data = await assetStorage.get(entry.key);
+export async function hydrateSnapshot(rows: FileRow[]): Promise<VfsSnapshot> {
+  const files: VfsSnapshot["files"] = Object.create(null);
+  for (const { path, kind, content, assetKey } of rows) {
+    if (kind === "text" && content !== null) files[path] = { kind, content };
+    else if (kind === "binary" && assetKey) {
+      const data = await assetStorage.get(assetKey);
       if (!data) throw new Error("云端素材缺失。");
-      files[filePath] = { kind: "binary", base64: Buffer.from(data).toString("base64") };
-    }
+      files[path] = { kind, base64: Buffer.from(data).toString("base64") };
+    } else throw new Error("云端文件索引损坏。");
   }
   return { version: 1, files };
 }

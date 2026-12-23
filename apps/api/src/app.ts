@@ -45,7 +45,7 @@ const aiAssistRequestSchema = z.object({
 export function createApp() {
   const app = new Hono<{ Variables: { ai: AiConfig; userId: string } }>();
 
-  app.route("/api/cloud", cloudRoutes(vfsSnapshotSchema));
+  app.route("/api/cloud", cloudRoutes(vfsEntrySchema));
 
   if (env.NODE_ENV === "development") {
     app.use("/api/*", cors());

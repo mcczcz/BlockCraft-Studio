@@ -1,3 +1,4 @@
+import { type VfsSnapshot, diffVfsSnapshots } from "@mc-studio/bedrock";
 import type { ProjectData, RecentProject } from "./projectDatabase.js";
 
 export interface CloudUser {
@@ -64,13 +65,41 @@ export const setUserDisabled = (user: CloudUser, id: string, disabled: boolean) 
 export const listCloudProjects = (user: CloudUser) => request<RecentProject[]>("/projects", user);
 export const readCloudProject = (user: CloudUser, id: string) =>
   request<ProjectData & { revision: string }>("/projects/" + id, user);
-export const saveCloudProject = (
+export interface CloudCommit {
+  id: string;
+  parentId: string | null;
+  message: string;
+  projectName: string;
+  namespace: string;
+  selectedPath: string | null;
+  createdAt: number;
+}
+export const listCloudCommits = (user: CloudUser, id: string) =>
+  request<CloudCommit[]>(`/projects/${id}/commits`, user);
+export const readCloudCommit = (user: CloudUser, id: string, commitId: string) =>
+  request<ProjectData & { revision: string; commitId: string; message: string; createdAt: number }>(
+    `/projects/${id}/commits/${commitId}`,
+    user,
+  );
+export async function saveCloudProject(
   user: CloudUser,
   id: string,
   data: ProjectData,
   revision: string | null,
-) =>
-  request<RecentProject & { revision: string }>("/projects/" + id, user, "PUT", {
-    ...data,
+  base?: VfsSnapshot,
+  commitMessage?: string,
+) {
+  if (revision !== null && !base) {
+    throw new CloudError("云端项目基线丢失，请重新加载项目后再保存。", 409);
+  }
+  // A new project (including a conflict copy) has no files on the server.
+  const patch = revision === null || !base ? data.snapshot : diffVfsSnapshots(base, data.snapshot);
+  return request<RecentProject & { revision: string }>(`/projects/${id}`, user, "PUT", {
+    projectName: data.projectName,
+    namespace: data.namespace,
+    selectedPath: data.selectedPath,
+    patch,
     revision,
+    commitMessage,
   });
+}
