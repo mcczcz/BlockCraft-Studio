@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type Ref, useEffect, useImperativeHandle, useRef, useState, useSyncExternalStore } from "react";
+import type { PrepareAssistant } from "./assistant/EditorAI.js";
+import { TaskPlan, TaskProgress } from "./assistant/TaskPlan.js";
 import { Check, History, LoaderCircle, MessageSquarePlus, Send, Sparkles, Square, X } from "lucide-react";
 import { Panel } from "./Panel.js";
 import { Preview, summary } from "./assistant/DraftPreview.js";
@@ -8,6 +10,9 @@ import type { Call } from "./assistant/history.js";
 import { type Assistant, type AssistantStatus, useAssistant } from "./assistant/useAssistant.js";
 
 const labels: Record<string, string> = {
+  task_start: "开始任务",
+  task_done: "完成任务",
+  task_blocked: "任务暂停",
   analyze_project: "分析项目",
   inspect_references: "追踪引用",
   list_files: "列出文件",
@@ -47,7 +52,8 @@ function Trace({ calls }: { calls: Call[] }) {
   );
 }
 
-function ExecutionProgress({ calls, startedAt }: { calls: Call[]; startedAt: number }) {
+function ExecutionProgress({ assistant: a }: { assistant: Assistant }) {
+  const { calls, startedAt } = a;
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
@@ -57,7 +63,7 @@ function ExecutionProgress({ calls, startedAt }: { calls: Call[]; startedAt: num
   const last = calls.at(-1);
   const correcting = calls.some((call) => call.name === "correct_draft");
   const status = !last
-    ? "正在处理需求…"
+    ? a.planning ? "正在生成任务计划…" : "正在处理需求…"
     : last.name === "verify_correction" || last.name === "check_draft"
       ? "正在整理校验结果…"
       : last.error
@@ -72,6 +78,7 @@ function ExecutionProgress({ calls, startedAt }: { calls: Call[]; startedAt: num
           {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
         </span>
       </div>
+      {a.plan && <TaskProgress steps={a.plan} calls={calls} live />}
       {last && (
         <>
           <p className={last.error ? "text-amber-300" : "text-zinc-300"}>
@@ -118,6 +125,7 @@ function Messages({ assistant: a }: { assistant: Assistant }) {
               ? "ml-auto w-fit max-w-[92%] rounded-xl bg-emerald-400/10 px-4 py-2"
               : "space-y-2"}
           >
+            {t.steps && <TaskProgress steps={t.steps} calls={t.calls ?? []} />}
             {!!t.calls?.length && (
               <details className="rounded-lg bg-zinc-950/60 p-2">
                 <summary className="cursor-pointer text-xs text-zinc-400">
@@ -137,7 +145,7 @@ function Messages({ assistant: a }: { assistant: Assistant }) {
           <div className="space-y-3">
             <p className="ml-auto w-fit rounded-xl bg-emerald-400/10 px-4 py-2">{a.prompt}</p>
             <div ref={latest}>
-              <ExecutionProgress calls={a.calls} startedAt={a.startedAt} />
+              <ExecutionProgress assistant={a} />
             </div>
           </div>
         )}
@@ -227,6 +235,10 @@ function ModelPicker({ assistant: a }: { assistant: Assistant }) {
 }
 
 function Composer({ assistant: a }: { assistant: Assistant }) {
+  const input = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (a.editorRequest) input.current?.focus();
+  }, [a.editorRequest]);
   return (
     <div className="shrink-0 space-y-2 border-t border-ink/10 px-3 pt-1 pb-3">
       <ReferencePicker assistant={a} />
@@ -244,6 +256,7 @@ function Composer({ assistant: a }: { assistant: Assistant }) {
         }}
       >
         <textarea
+          ref={input}
           aria-label="发送给 AI 的需求"
           className="control min-w-0 flex-1 resize-none"
           rows={2}
@@ -259,19 +272,18 @@ function Composer({ assistant: a }: { assistant: Assistant }) {
             }
           }}
         />
-        {a.busy ? (
-          <button type="button" className="action" onClick={a.stop}>
-            <Square size={14} />停止
-          </button>
-        ) : (
-          <button type="submit" className="action primary" disabled={!a.canSend}>
+      ) : (
+        <div className="flex flex-col gap-1">
+          <button type="button" className="action min-h-8 px-2 text-xs" disabled={!a.canSend}
+            onClick={() => void a.submit(true)}>先规划</button>
+          <button type="submit" className="action primary min-h-9 px-3" disabled={!a.canSend}>
             <Send size={15} />发送
           </button>
-        )}
+        </div>
       </form>
       <p className="text-xs text-zinc-400">
         将发送给 AI：{a.draft ? "完整项目快照（含当前草稿）" : "完整项目快照"}。
-        已选 {a.references.length} 个参考文件，仅用于标记重点。
+        已选 {a.references.length} 个参考文件，仅用于标记重点。规划和执行各计一次发送。
       </p>
     </div>
   );
@@ -279,6 +291,7 @@ function Composer({ assistant: a }: { assistant: Assistant }) {
 
 function Conversation({ assistant: a }: { assistant: Assistant }) {
   const [historyOpen, setHistoryOpen] = useState(false);
+  useEffect(() => setHistoryOpen(false), [a.editorRequest]);
   return (
     <>
       {a.history.saveFailed && (
@@ -289,6 +302,8 @@ function Conversation({ assistant: a }: { assistant: Assistant }) {
       {a.history.error && <p role="alert" className="p-2 text-xs text-red-300">{a.history.error}</p>}
       {historyOpen ? (
         <ThreadList assistant={a} onBack={() => setHistoryOpen(false)} />
+      ) : a.plan && !a.busy ? (
+        <TaskPlan assistant={a} />
       ) : a.history.loading ? (
         <p className="p-4 text-sm text-zinc-400">正在读取本机对话…</p>
       ) : (
@@ -313,7 +328,11 @@ function Conversation({ assistant: a }: { assistant: Assistant }) {
             </button>
           </div>
           <Messages key={a.history.thread.id} assistant={a} />
-          <Composer assistant={a} />
+          {a.busy ? (
+            <div className="flex shrink-0 justify-end border-t border-ink/8 p-2">
+              <button type="button" className="action danger" onClick={a.stop}><Square size={14} />停止</button>
+            </div>
+          ) : <Composer assistant={a} />}
         </>
       )}
     </>
@@ -330,13 +349,15 @@ interface Props {
   scope: string;
   userId: string;
   open: boolean;
+  prepare: Ref<PrepareAssistant>;
   onStatus: (status: AssistantStatus) => void;
   onClose: () => void;
 }
 
-export function AssistantPanel({ scope, userId, open, onStatus, onClose }: Props) {
+export function AssistantPanel({ scope, userId, open, prepare, onStatus, onClose }: Props) {
   // Keep requests and unsent input alive when the panel is hidden or the layout changes.
   const assistant = useAssistant(scope, userId, open);
+  useImperativeHandle(prepare, () => assistant.prepare);
   const docked = useSyncExternalStore(subscribeScreen, () => wideScreen.matches);
   useEffect(() => onStatus(assistant.status), [onStatus, assistant.status]);
   if (!open) return null;

@@ -3,6 +3,7 @@ import { findNodeAtLocation, parseTree, type ParseError } from "jsonc-parser";
 import { ArrowUpRight, CheckCircle2, Download } from "lucide-react";
 import { useProjectStore } from "../store/projectStore.js";
 import { Panel } from "./Panel.js";
+import { EditorAI } from "./assistant/EditorAI.js";
 
 export function issueRange(content: string, issue: Pick<ValidationIssue, "pointer">) {
   const errors: ParseError[] = [];
@@ -54,7 +55,10 @@ export function ValidationPanel({ onClose, onLocate, onExport }: Props) {
         {[...errors, ...warnings].map((issue, i) => {
           const entry = snapshot.files[issue.path];
           return (
-            <div key={issue.code + issue.path + i} className="grid gap-1">
+            <div
+              key={issue.code + issue.path + i}
+              className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-1"
+            >
               <button
                 type="button"
                 disabled={entry?.kind !== "text"}
@@ -71,6 +75,17 @@ export function ValidationPanel({ onClose, onLocate, onExport }: Props) {
                 </span>
                 <span className="mt-1 block text-zinc-200">{issue.message}</span>
               </button>
+              <EditorAI
+                kind="validation"
+                path={issue.path}
+                detail={JSON.stringify({
+                  number: i + 1,
+                  description: issue.message,
+                  pointer: issue.pointer ?? null,
+                  code: issue.code,
+                })}
+                onLeave={onClose}
+              />
             </div>
           );
         })}

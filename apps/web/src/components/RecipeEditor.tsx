@@ -29,6 +29,7 @@ import { Panel } from "./Panel.js";
 import { getIllustration, TemplateArt } from "./ItemArt.js";
 import { useVanilla, textureFor, useVanillaStationTags } from "../vanilla.js";
 import { VanillaButton } from "./VanillaPicker.js";
+import { EditorAI } from "./assistant/EditorAI.js";
 
 export const types = {
   shaped: { label: "有序合成", icon: Grid3X3 },
@@ -137,6 +138,7 @@ export function RecipeEditor({ initial, path, output, onClose, onSaved }: Props)
   const [stationInput, setStationInput] = useState("");
   const [stationDrafts, setStationDrafts] = useState<Partial<Record<Recipe["kind"], string[]>>>({});
   const [stationError, setStationError] = useState("");
+  const aiDirty = dirty || !!stationInput.trim();
   const choices = useMemo<Choice[]>(() => {
     const project: Choice[] = listRegisteredItems(VirtualFileSystem.fromSnapshot(snapshot))
       .filter((i) => !i.parseError)
@@ -585,6 +587,19 @@ export function RecipeEditor({ initial, path, output, onClose, onSaved }: Props)
             {error}
           </p>
         )}
+        <EditorAI
+          kind="recipe"
+          path={path}
+          detail={
+            path
+              ? types[kind].label + " · " + recipe.identifier
+              : "新建配方 · 输出 " + (recipe.output || output || "未指定")
+          }
+          disabledReason={aiDirty ? "存在未保存修改，请先保存配方。" : undefined}
+          onLeave={() => {
+            if (!aiDirty) onClose();
+          }}
+        />
         <button type="button" className="action" onClick={close}>
           取消
         </button>

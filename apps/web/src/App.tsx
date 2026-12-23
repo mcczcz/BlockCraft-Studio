@@ -21,6 +21,7 @@ import { Panel } from "./components/Panel.js";
 import { ValidationPanel } from "./components/ValidationPanel.js";
 import { HistoryPanel } from "./components/HistoryPanel.js";
 import { AssistantPanel } from "./components/AssistantPanel.js";
+import { EditorAIContext, type PrepareAssistant } from "./components/assistant/EditorAI.js";
 import { assistantScope, type AssistantStatus } from "./components/assistant/useAssistant.js";
 import { ProjectOverview } from "./components/ProjectOverview.js";
 import { ProjectPanel } from "./components/ProjectPanel.js";
@@ -68,6 +69,18 @@ export function App({ localOnly }: { localOnly: boolean }) {
 
   const scope = assistantScope({ user, projectId });
   const [assistantOpen, setAssistantOpen] = useState(false);
+  const prepare = useRef<PrepareAssistant | null>(null);
+  const launchAssistant: PrepareAssistant = (request) => {
+    if (!user) {
+      // Close the editor or validation dialog before opening the account panel.
+      queueMicrotask(() => setTool("account"));
+      return true;
+    }
+    const ready = prepare.current?.(request);
+    if (ready !== true) return ready ?? false;
+    setAssistantOpen(true);
+    return true;
+  };
   const [aiStatus, setAiStatus] = useState<AssistantStatus>("idle");
   const aiBusy = aiStatus === "busy";
   const aiPending = aiStatus === "pending";
@@ -232,6 +245,7 @@ export function App({ localOnly }: { localOnly: boolean }) {
   );
 
   return (
+    <EditorAIContext.Provider value={launchAssistant}>
     <div className="studio">
       <input
         ref={fileInputRef}
@@ -414,6 +428,7 @@ export function App({ localOnly }: { localOnly: boolean }) {
             key={scope}
             scope={scope}
             userId={user.id}
+            prepare={prepare}
             open={assistantOpen}
             onStatus={setAiStatus}
             onClose={() => setAssistantOpen(false)}
@@ -477,5 +492,6 @@ export function App({ localOnly }: { localOnly: boolean }) {
         />
       )}
     </div>
+    </EditorAIContext.Provider>
   );
 }

@@ -6,6 +6,8 @@ export type Turn = {
   role: "user" | "assistant";
   content: string;
   calls?: Call[];
+  steps?: string[];
+  interrupted?: boolean;
   files?: string[];
 };
 export interface Thread {

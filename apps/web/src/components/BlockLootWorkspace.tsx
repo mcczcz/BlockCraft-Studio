@@ -7,6 +7,7 @@ import { BlockGuiEditor } from "./BlockGuiEditor.js";
 import { CreateDefinition } from "./DefinitionForm.js";
 import { FileContent } from "./FileContent.js";
 import { LootGuiEditor } from "./LootGuiEditor.js";
+import { EditorAI } from "./assistant/EditorAI.js";
 import {
   blockInfo,
   editable,
@@ -217,6 +218,7 @@ export function BlockLootWorkspace({
               JSON
             </button>
           </div>
+          <EditorAI kind={block ? "block" : "loot"} path={path} />
           <button
             type="button"
             className="action danger"

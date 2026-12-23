@@ -1,6 +1,7 @@
 import { FolderTree, SlidersHorizontal } from "lucide-react";
 import { useProjectStore } from "../store/projectStore.js";
 import { type WorkspaceProps, modules } from "../workspace.js";
+import { EditorAI } from "./assistant/EditorAI.js";
 import { FileContent } from "./FileContent.js";
 import { FileTree } from "./FileTree.js";
 import { TextureButton } from "./TexturePanel.js";
@@ -36,12 +37,15 @@ export function FilesWorkspace({ paths, section, navigate, module }: WorkspacePr
         />
       </aside>
       <div className={`min-w-0 flex-1 flex-col md:flex ${showTree ? "hidden" : "flex"}`}>
-        <div className="flex min-h-14 shrink-0 items-center gap-2 border-b border-ink/8 px-2 md:px-4">
+        <div className="flex min-h-14 shrink-0 flex-wrap items-center gap-2 border-b border-ink/8 px-2 py-2 md:px-4">
           <button type="button" className="action md:hidden" onClick={() => navigate(module.id)}>
             <FolderTree size={16} />
             目录
           </button>
-          <code className="min-w-0 truncate text-xs text-zinc-400" title={selected ?? undefined}>
+          <code
+            className="order-last w-full min-w-0 truncate text-xs text-zinc-400 sm:order-none sm:w-auto sm:flex-1"
+            title={selected ?? undefined}
+          >
             {selected ?? module.label}
           </code>
           {selected && references.byPath.has(selected) && (
@@ -52,6 +56,9 @@ export function FilesWorkspace({ paths, section, navigate, module }: WorkspacePr
             >
               引用
             </button>
+          )}
+          {selected && (
+            <EditorAI kind="file" path={selected} detail={module.label + " · " + selected} />
           )}
           {editor && (
             <button

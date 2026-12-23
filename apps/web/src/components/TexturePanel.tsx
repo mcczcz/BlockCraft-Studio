@@ -144,6 +144,12 @@ export function TexturePanel({
         itemPath={itemPath}
         onClose={() => setDrawing(undefined)}
         onSaved={onSaved}
+        onLeaveForAI={onClose}
+        aiDisabledReason={
+          png || (mode === "upload" && name.trim())
+            ? "存在未保存的上传内容，请返回贴图管理并先保存。"
+            : undefined
+        }
       />
     );
   }

@@ -11,7 +11,8 @@ export function assistantScope({ user, projectId }: { user: { id: string } | nul
 
 type EventData =
   | { type: "tool"; call: Call }
-  | { type: "result"; reply: string; snapshot: VfsSnapshot }
+  | { type: "result"; reply: string; snapshot: VfsSnapshot; plan?: undefined }
+  | { type: "result"; plan: string[] }
   | { type: "error"; error: string }
   | { type: "start" };
 
@@ -110,6 +111,9 @@ export function useAssistant(scope: string, userId: string, open: boolean) {
   const [prompt, setPrompt] = useState("");
   const [references, setReferences] = useState<string[]>([]);
   const [calls, setCalls] = useState<Call[]>([]);
+  const [planning, setPlanning] = useState(false);
+  const [plan, setPlan] = useState<string[] | undefined>();
+  const [editorRequest, setEditorRequest] = useState(0);
   const [startedAt, setStartedAt] = useState(0);
   const busy = startedAt !== 0;
   const [error, setError] = useState("");
@@ -121,10 +125,10 @@ export function useAssistant(scope: string, userId: string, open: boolean) {
       : undefined,
     [open, thread.changes, snapshot, validation, namespace, choices],
   );
-  const status: AssistantStatus = busy ? "busy" : thread.changes.length ? "pending" : "idle";
+  const status: AssistantStatus = busy ? "busy" : plan || thread.changes.length ? "pending" : "idle";
   const files = (draft?.result ?? snapshot).files;
   const message = withReferences(prompt.trim(), references);
-  const inputError = references.some((path) => !files[path])
+  const inputError = references.some((path) => !Object.hasOwn(files, path))
     ? "参考文件已不存在，请移除失效的路径。"
     : message.length > 4000
       ? `含参考路径超出字数限制 ${message.length - 4000} 字，请缩短内容。`
@@ -135,11 +139,19 @@ export function useAssistant(scope: string, userId: string, open: boolean) {
   useEffect(() => () => current.current?.abort(), []);
   function stop() {
     current.current?.abort();
-    current.current = undefined;
-    setStartedAt(0);
-    setCalls([]);
+  }
+  function prepare({ prompt: text, path }: import("./EditorAI.js").EditorRequest) {
+    if (busy || current.current || history.loading) return false;
+    if (plan && !window.confirm("放弃尚未执行的计划并补充编辑器需求？")) return "cancelled" as const;
+    setPlan(undefined);
+    setPrompt((old) => old.trim() ? old + "\n" + text : text);
+    if (path) setReferences((old) => [path, ...old.filter((value) => value !== path)]);
+    setError("");
+    setEditorRequest((n) => n + 1);
+    return true;
   }
   function resetInput() {
+    setPlan(undefined);
     setPrompt("");
     setReferences([]);
     setError("");
@@ -181,12 +193,15 @@ export function useAssistant(scope: string, userId: string, open: boolean) {
     setChoices(new Map());
     setError("");
   }
-  async function submit() {
+  async function submit(planOnly = false) {
+    const steps = plan?.map((value) => value.trim());
+    if (steps && (planOnly || !steps.length || steps.some((s) => !s))) return;
     if (!canSend || current.current) return;
     const state = useProjectStore.getState();
     if (assistantScope(state) !== scope || state.snapshot !== snapshot) return;
     const controller = new AbortController();
     current.current = controller;
+    setPlanning(planOnly);
     setStartedAt(Date.now());
     setCalls([]);
     setError("");
@@ -197,11 +212,13 @@ export function useAssistant(scope: string, userId: string, open: boolean) {
         {
           model: selection.model?.id,
           reasoningEffort: selection.reasoningEffort || undefined,
-          prompt: message,
+          prompt: steps ? withReferences("只执行已确认的任务清单，按顺序逐项处理。", references) : message,
+          planOnly: planOnly || undefined,
+          steps,
           namespace: state.namespace,
-          selectedPath: state.selectedPath,
+          selectedPath: references[0] ?? state.selectedPath,
           snapshot: draft?.result ?? snapshot,
-          history: thread.turns.slice(-10).map((turn) => ({
+          history: thread.turns.filter((turn) => !turn.interrupted).slice(-10).map((turn) => ({
             role: turn.role,
             content: withReferences(turn.content, turn.files).slice(0, 4000),
           })),
@@ -215,23 +232,42 @@ export function useAssistant(scope: string, userId: string, open: boolean) {
       );
       if (current.current !== controller || assistantScope(useProjectStore.getState()) !== scope)
         return;
+      controller.signal.throwIfAborted();
+      if (data.plan) {
+        setPlan(data.plan);
+        return;
+      }
+      if (planOnly) throw new Error("服务端未返回计划，请确认后端版本。");
       // Compare to the actual project at send time, not the previous draft or a newer edit.
       history.record(
         [
-          { role: "user", content: prompt.trim(), files: references },
-          { role: "assistant", content: data.reply, calls: trace },
+          { role: "user", content: steps ? "执行确认的计划：\n" + steps.join("\n") : prompt.trim(), files: references },
+          { role: "assistant", content: data.reply, calls: trace, steps },
         ],
         draftChanges(snapshot, data.snapshot),
       );
       resetInput();
     } catch (err) {
-      if (current.current === controller)
-        setError(err instanceof Error ? err.message : "请求失败，请重试。");
+      if (current.current !== controller || assistantScope(useProjectStore.getState()) !== scope) return;
+      const reason = controller.signal.aborted ? "已停止" : err instanceof Error ? err.message : "请求失败";
+      setError(reason + "。本次未应用修改，可重试。");
+      if (trace.length) {
+        history.record([
+          { role: "user", content: prompt.trim(), files: references, interrupted: true },
+          { role: "assistant", content: "任务中断，未收到本轮草稿。", steps, calls: trace, interrupted: true },
+        ], thread.changes);
+      }
     } finally {
-      if (current.current === controller) stop();
+      if (current.current === controller) {
+        current.current = undefined;
+        setStartedAt(0);
+        setPlanning(false);
+        setCalls([]);
+      }
     }
   }
   return {
+    plan, setPlan, planning, prepare, editorRequest,
     history, status, busy, startedAt, canSend, prompt, setPrompt, references, setReferences, files,
     selectedPath, namespace, validation, draft, resolve, finish, calls, submit, stop,
     selectThread, removeThread, selection, error, inputError,

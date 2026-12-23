@@ -11,6 +11,7 @@ import { useProjectStore } from "../store/projectStore.js";
 import type { WorkspaceProps } from "../workspace.js";
 import { issueRange } from "./ValidationPanel.js";
 import { Panel } from "./Panel.js";
+import { EditorAI } from "./assistant/EditorAI.js";
 
 const labels = {
   item: "物品",
@@ -285,6 +286,11 @@ export function ReferencesWorkspace({ navigate, section }: WorkspaceProps) {
                     编辑{labels[current.kind]}
                   </button>
                 )}
+                <EditorAI
+                  kind="references"
+                  path={current.path}
+                  detail={[labels[current.kind], current.id, status[current.status]].join(" · ")}
+                />
               </div>
               <div className="break-all">
                 <h2 className="font-semibold">{current.label || current.id}</h2>

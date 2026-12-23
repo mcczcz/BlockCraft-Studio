@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import { useProjectStore } from "../store/projectStore.js";
 import { type Navigate, modules } from "../workspace.js";
 import { ItemArt } from "./ItemArt.js";
+import { EditorAI } from "./assistant/EditorAI.js";
 
 // Decorative isometric blocks for the project cover.
 function ProjectCover() {
@@ -129,7 +130,10 @@ export function ProjectOverview({ paths, navigate, onNew, onResume }: OverviewPr
         </section>
         <div className={items.length ? "grid items-start gap-7 @3xl:grid-cols-[1.1fr_1fr]" : ""}>
           <section className="min-w-0">
-            <h2 className="mb-3 text-base font-semibold">项目内容</h2>
+            <div className="mb-2 flex min-h-10 items-center justify-between">
+              <h2 className="text-base font-semibold">项目内容</h2>
+              <EditorAI kind="project" />
+            </div>
             <div className="divide-y divide-ink/7 overflow-hidden rounded-xl border border-ink/9 bg-zinc-900">
               {libraries.map(({ id, label, icon: Icon, matches }) => {
                 const name = id === "textures" ? "贴图" : label;
@@ -156,7 +160,7 @@ export function ProjectOverview({ paths, navigate, onNew, onResume }: OverviewPr
           </section>
           {items.length > 0 && (
             <section className="min-w-0">
-              <div className="mb-3 flex items-center justify-between gap-2">
+              <div className="mb-2 flex min-h-10 items-center justify-between gap-2">
                 <h2 className="text-base font-semibold">物品预览</h2>
                 {allItems.length > items.length && (
                   <button type="button" className="inline-flex items-center gap-1 text-xs text-emerald-300 hover:underline" onClick={() => navigate("items")}>

@@ -48,6 +48,7 @@ import {
   type Transform,
 } from "./pixelDrawing.js";
 import { usePixelView } from "./usePixelView.js";
+import { EditorAI } from "./assistant/EditorAI.js";
 
 const tools = {
   pencil: { label: "画笔", icon: Pencil, key: "B" },
@@ -114,9 +115,20 @@ interface Props {
   shared?: number;
   onClose: () => void;
   onSaved: () => void;
+  onLeaveForAI?: () => void;
+  aiDisabledReason?: string;
 }
 
-export function PixelEditor({ path, source, itemPath, shared = 0, onClose, onSaved }: Props) {
+export function PixelEditor({
+  path,
+  source,
+  itemPath,
+  shared = 0,
+  onClose,
+  onSaved,
+  onLeaveForAI = onClose,
+  aiDisabledReason,
+}: Props) {
   const changeTexture = useProjectStore((s) => s.changeTexture);
   const canvas = useRef<HTMLCanvasElement>(null);
   const thumbnail = useRef<HTMLCanvasElement>(null);
@@ -133,15 +145,15 @@ export function PixelEditor({ path, source, itemPath, shared = 0, onClose, onSav
   const [mirrorY, setMirrorY] = useState(false);
 
   const [recent, setRecent] = useState<string[]>([]);
-  const [name, setName] = useState(
-    path
-      ? path
-          .split("/")
-          .at(-1)
-          ?.replace(/\.png$/i, "") + "_copy"
-      : "",
-  );
-  const [copy, setCopy] = useState(!path || shared > 1);
+  const defaultName = path
+    ? path
+        .split("/")
+        .at(-1)
+        ?.replace(/\.png$/i, "") + "_copy"
+    : "";
+  const defaultCopy = !path || shared > 1;
+  const [name, setName] = useState(defaultName);
+  const [copy, setCopy] = useState(defaultCopy);
   const [error, setError] = useState("");
 
   const [drawing, setDrawing] = useState<Drawing>(() => ({
@@ -164,6 +176,13 @@ export function PixelEditor({ path, source, itemPath, shared = 0, onClose, onSav
   const rgba = color + alpha.toString(16).padStart(2, "0");
   const brush = { size: brushSize, mirrorX, mirrorY, rgba };
   const dirty = layers !== original.current;
+  const aiDirty =
+    dirty ||
+    copy !== defaultCopy ||
+    name !== defaultName ||
+    size !== 16 ||
+    !!(stroke.current && stroke.current.tool !== "select");
+  const disabledReason = aiDirty ? "存在未保存修改，请先保存贴图。" : aiDisabledReason;
   const view = usePixelView(width, height, tool === "hand", stroke, () => setPosition(undefined));
   const cursor =
     position &&
@@ -393,6 +412,8 @@ export function PixelEditor({ path, source, itemPath, shared = 0, onClose, onSav
 
   useEffect(() => {
     function shortcuts(e: KeyboardEvent) {
+      const dialog = e.target instanceof Element ? e.target.closest("dialog") : null;
+      if (dialog && dialog !== canvas.current?.closest("dialog")) return;
       if (
         e.altKey ||
         !ready ||
@@ -849,6 +870,20 @@ export function PixelEditor({ path, source, itemPath, shared = 0, onClose, onSav
             {error}
           </p>
         )}
+        <EditorAI
+          kind="texture"
+          path={path}
+          detail={
+            path
+              ? undefined
+              : "新建 PNG 贴图 · 输出目录 RP/textures/items/" +
+                (itemPath ? " · 绑定 " + itemPath : "")
+          }
+          disabledReason={disabledReason}
+          onLeave={() => {
+            if (!disabledReason && !stroke.current) onLeaveForAI();
+          }}
+        />
         <button type="button" className="action" onClick={close}>
           取消
         </button>

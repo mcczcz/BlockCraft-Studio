@@ -34,6 +34,8 @@ const aiAssistRequestSchema = z.object({
   model: z.string().min(1).optional(),
   reasoningEffort: reasoningEffortSchema.optional(),
   prompt: z.string().min(1).max(4000),
+  planOnly: z.boolean().optional(),
+  steps: z.array(z.string().trim().min(1).max(180)).min(1).max(6).optional(),
   snapshot: vfsSnapshotSchema,
   namespace: z.string().max(64).optional(),
   selectedPath: z.string().max(512).nullable().optional(),

@@ -10,6 +10,7 @@ import { ItemsOverview } from "./ItemsOverview.js";
 import { Panel } from "./Panel.js";
 import { listRegisteredItems } from "@mc-studio/bedrock";
 import { ItemWorkshop } from "./ItemWorkshop.js";
+import { EditorAI } from "./assistant/EditorAI.js";
 
 export function ItemsWorkspace({ section, navigate }: WorkspaceProps) {
   const { snapshot, selectedPath, selectFile, removeItem, references } = useProjectStore();
@@ -96,6 +97,7 @@ export function ItemsWorkspace({ section, navigate }: WorkspaceProps) {
               JSON
             </button>
           </div>
+          <EditorAI kind="item" path={selectedPath} />
           <button
             type="button"
             className="action"
