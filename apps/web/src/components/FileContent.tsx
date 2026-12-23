@@ -1,10 +1,11 @@
 import { useShallow } from "zustand/react/shallow";
-import Editor, { type OnMount } from "@monaco-editor/react";
-import { memo, useContext, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import type { OnMount } from "@monaco-editor/react";
+import { lazy, memo, Suspense, useContext, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { EditorSession } from "./editorTabs.js";
 import { useProjectStore } from "../store/projectStore.js";
 import { useTheme } from "../theme.js";
 
+const Editor = lazy(() => import("./LocalMonaco.js"));
 const compactScreen = window.matchMedia("(max-width: 767px)");
 function subscribeScreen(listener: () => void) {
   compactScreen.addEventListener("change", listener);
@@ -100,24 +101,26 @@ export const FileContent = memo(function FileContent() {
         />
       );
     return (
-      <Editor
-        saveViewState={false}
-        onMount={(instance) => {
-          editor.current = instance;
-          const saved = session?.views.get(selectedPath)?.code;
-          if (saved) instance.restoreViewState(saved);
-          instance.onDidDispose(() => {
-            editor.current = null;
-          });
-          reveal();
-        }}
-        theme={theme === "light" ? "light" : "vs-dark"}
-        path={selectedPath}
-        language={inferLanguage(selectedPath)}
-        value={entry.content}
-        onChange={(val) => updateTextFile(selectedPath, val ?? "")}
-        options={{ minimap: { enabled: false }, fontSize: 14, tabSize: 2, automaticLayout: true }}
-      />
+      <Suspense fallback={<div role="status" className="p-4 text-sm text-zinc-400">正在加载编辑器…</div>}>
+        <Editor
+          saveViewState={false}
+          onMount={(instance) => {
+            editor.current = instance;
+            const saved = session?.views.get(selectedPath)?.code;
+            if (saved) instance.restoreViewState(saved);
+            instance.onDidDispose(() => {
+              editor.current = null;
+            });
+            reveal();
+          }}
+          theme={theme === "light" ? "light" : "vs-dark"}
+          path={selectedPath}
+          language={inferLanguage(selectedPath)}
+          value={entry.content}
+          onChange={(val) => updateTextFile(selectedPath, val ?? "")}
+          options={{ minimap: { enabled: false }, fontSize: 14, tabSize: 2, automaticLayout: true }}
+        />
+      </Suspense>
     );
   }
   return (
