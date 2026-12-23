@@ -3,7 +3,9 @@ import {
   Blocks,
   Box,
   FolderClosed,
+  Egg,
   Gift,
+  PawPrint,
   Grid3X3,
   Images,
   Palette,
@@ -12,7 +14,8 @@ import {
 } from "lucide-react";
 import { ReferencesWorkspace } from "./components/ReferencesWorkspace.js";
 import type { ComponentType } from "react";
-import { BlockLootWorkspace } from "./components/BlockLootWorkspace.js";
+import { DefinitionWorkspace } from "./components/DefinitionWorkspace.js";
+import { entityPaths } from "./components/entity.js";
 import { FilesWorkspace } from "./components/FilesWorkspace.js";
 import { ItemsWorkspace } from "./components/ItemsWorkspace.js";
 import { RecipesWorkspace } from "./components/RecipesWorkspace.js";
@@ -59,7 +62,23 @@ export const modules = [
     label: "方块",
     icon: Blocks,
     matches: (path: string) => /^BP\/blocks\/.+\.json$/i.test(path),
-    View: BlockLootWorkspace,
+    View: DefinitionWorkspace,
+  },
+  {
+    id: "entities",
+    group: "content",
+    label: "实体",
+    icon: PawPrint,
+    matches: entityPaths.entities,
+    View: DefinitionWorkspace,
+  },
+  {
+    id: "spawn_rules",
+    group: "content",
+    label: "实体生成规则",
+    icon: Egg,
+    matches: entityPaths.spawn_rules,
+    View: DefinitionWorkspace,
   },
   {
     id: "loot_tables",
@@ -67,7 +86,7 @@ export const modules = [
     label: "战利品表",
     icon: Gift,
     matches: (path: string) => /^BP\/loot_tables\/.+\.json$/i.test(path),
-    View: BlockLootWorkspace,
+    View: DefinitionWorkspace,
   },
   {
     id: "recipes",

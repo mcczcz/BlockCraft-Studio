@@ -1,0 +1,232 @@
+import { IDENTIFIER_REGEX, SHORT_NAME_REGEX, VirtualFileSystem } from "@mc-studio/bedrock";
+import { ArrowRight, Plus, Trash2 } from "lucide-react";
+import { useMemo, useState } from "react";
+import { useProjectStore } from "../store/projectStore.js";
+import type { Navigate } from "../workspace.js";
+import { Field } from "./DefinitionForm.js";
+import { EntityFields } from "./EntityFields.js";
+import { Panel } from "./Panel.js";
+import { type Row, isRow, obj, str } from "./blockLoot.js";
+import { type EntityKind, entityFiles, entityInfo, newCondition, newEntityFile } from "./entity.js";
+
+function EntityIdField({ value, change }: { value: string; change: (id: string) => void }) {
+  const snapshot = useProjectStore((s) => s.snapshot);
+  const ids = useMemo(() => new Set(entityFiles(snapshot, "entities").map((e) => e.identifier)), [snapshot]);
+  return (
+    <Field label="目标实体 ID">
+      <input
+        className="control min-w-0"
+        required
+        autoCapitalize="off"
+        spellCheck={false}
+        placeholder="选择项目实体或输入命名空间:名称"
+        list="spawn-entity-ids"
+        value={value}
+        onChange={(e) => change(e.target.value)}
+      />
+      <datalist id="spawn-entity-ids">
+        {Array.from(ids, (id) => id && <option key={id} value={id} />)}
+      </datalist>
+    </Field>
+  );
+}
+
+export function CreateEntity({ kind, target, onClose, onCreated }: {
+  kind: EntityKind;
+  target?: string;
+  onClose: () => void;
+  onCreated: (path: string) => void;
+}) {
+  const { snapshot, namespace, applySnapshot } = useProjectStore();
+  const entity = kind === "entities";
+  const [input, setInput] = useState(target ?? "");
+  const [filename, setFilename] = useState<string>();
+  const name = input.trim();
+  const id = entity ? `${namespace}:${name}` : name;
+  const file = (filename ?? id.split(":")[1] ?? "").trim();
+  const path = `BP/${kind}/${file}.json`;
+  const files = useMemo(() => entityFiles(snapshot, kind), [snapshot, kind]);
+  const valid = entity ? SHORT_NAME_REGEX.test(name) : IDENTIFIER_REGEX.test(id) || (target === id && !!id);
+  const error = !valid
+    ? entity ? "名称须以小写字母开头，限 64 位小写字母、数字或下划线。" : "请填写完整 ID，例如 minecraft:cow。"
+    : files.some((entry) => entry.identifier === id)
+      ? entity ? "该实体 ID 已存在。" : "该实体已有生成规则，请在原文件中添加条件组。"
+      : !/^[a-z0-9_-]+(\/[a-z0-9_-]+)*$/.test(file)
+        ? "文件名可使用小写字母、数字、下划线、短横线和 /。"
+        : files.some((entry) => entry.path.toLowerCase() === path) ? "文件已存在，请更换文件名。" : "";
+  return (
+    <Panel layout="picker" title={entity ? "新建实体" : "新建实体生成规则"} onClose={onClose}>
+      <form className="space-y-4 p-5" onSubmit={(e) => {
+        e.preventDefault();
+        if (error) return;
+        const vfs = VirtualFileSystem.fromSnapshot(snapshot);
+        vfs.writeJson(path, newEntityFile(kind, id));
+        applySnapshot(vfs.toSnapshot());
+        onCreated(path);
+      }}>
+        {entity ? (
+          <Field label={`实体名称 · ${namespace}:`}>
+            <input className="control" required placeholder="forest_deer" value={input}
+              autoCapitalize="off" spellCheck={false} onChange={(e) => setInput(e.target.value)} />
+          </Field>
+        ) : <EntityIdField value={input} change={setInput} />}
+        <Field label="文件名（不含 .json）">
+          <input className="control" required value={filename ?? file} placeholder="forest_deer"
+            autoCapitalize="off" spellCheck={false} onChange={(e) => setFilename(e.target.value)} />
+        </Field>
+        <p className="text-sm text-zinc-400">
+          {entity
+            ? "创建行为包定义，包含生命值、碰撞箱、移动和物理组件。外观需在资源包中另行配置。"
+            : "默认在主世界地表、亮度 7–15 时生成，每群 1–3 只。创建后可调整。"}
+        </p>
+        <p className="break-all text-xs text-zinc-400">{error || `${id} · ${path}`}</p>
+        <div className="flex justify-end gap-2">
+          <button className="action" type="button" onClick={onClose}>取消</button>
+          <button className="action primary" type="submit" disabled={!!error}>创建并编辑</button>
+        </div>
+      </form>
+    </Panel>
+  );
+}
+
+const populations = {
+  animal: "动物", monster: "怪物", water_animal: "水生动物", ambient: "环境生物",
+  cat: "猫", pillager: "掠夺者",
+};
+
+function SpawnDescription({ description, path, change }: {
+  description: Row;
+  path: string;
+  change: (patch: Row) => void;
+}) {
+  const snapshot = useProjectStore((s) => s.snapshot);
+  const id = str(description.identifier);
+  const [input, setInput] = useState(id);
+  const population = str(description.population_control);
+  const target = input.trim();
+  const rules = useMemo(() => entityFiles(snapshot, "spawn_rules"), [snapshot]);
+  const duplicate = rules.some((e) => e.path !== path && e.identifier === target);
+  return (
+    <>
+      <EntityIdField value={input} change={setInput} />
+      {input !== id && (
+        <div className="space-y-2 text-xs">
+          {duplicate && <p className="text-amber-300">此实体已有生成规则。</p>}
+          {!IDENTIFIER_REGEX.test(target) && <p className="text-amber-300">请输入命名空间:名称。</p>}
+          <button className="action primary" type="button" disabled={duplicate || !IDENTIFIER_REGEX.test(target)}
+            onClick={() => {
+              setInput(target);
+              change({ identifier: target });
+            }}>更换目标</button>
+          <button className="action" type="button" onClick={() => setInput(id)}>取消</button>
+        </div>
+      )}
+      <Field label="种群控制">
+        <select className="control" value={population} onChange={(e) => change({ population_control: e.target.value })}>
+          {!Object.hasOwn(populations, population) && <option value={population} disabled>{population || "未指定"}</option>}
+          {Object.entries(populations).map(([key, label]) => <option key={key} value={key}>{label} · {key}</option>)}
+        </select>
+      </Field>
+    </>
+  );
+}
+
+export function EntityGuiEditor({ kind, doc, path, save, navigate }: {
+  kind: EntityKind;
+  doc: Row;
+  path: string;
+  save: (next: Row) => void;
+  navigate: Navigate;
+}) {
+  const { snapshot, selectFile } = useProjectStore();
+  const [creating, setCreating] = useState(false);
+  const [group, setGroup] = useState("");
+  const entity = kind === "entities";
+  const other = entity ? "spawn_rules" : "entities";
+  const { root, body, description, identifier, components, conditions } = entityInfo(doc, kind);
+  const links = entityFiles(snapshot, other).filter((e) => e.identifier === identifier);
+  const groups = obj(body.component_groups);
+  const current = group && isRow(groups[group]) ? group : "";
+  const update = (patch: Row) => save({ ...doc, [root]: { ...body, ...patch } });
+  const change = (patch: Row) => update({ description: { ...description, ...patch } });
+  const code = () => navigate(kind, "code");
+  function open(file: string) {
+    selectFile(file);
+    navigate(other, "edit");
+  }
+  return (
+    <div className="page grid items-start gap-5 lg:grid-cols-[minmax(17rem,1fr)_minmax(0,2fr)]">
+      <div className="min-w-0 space-y-4">
+        <section className="surface space-y-4">
+          <h2 className="font-semibold">基本信息</h2>
+          <p className="text-xs text-zinc-400">格式版本 {str(doc.format_version) || "未指定"}</p>
+          {entity ? (
+            <>
+              <code className="block break-all text-sm text-emerald-300">{identifier}</code>
+              {Object.entries({ is_spawnable: "提供刷怪蛋", is_summonable: "允许 /summon 召唤", is_experimental: "实验性实体" }).map(([key, label]) => (
+                <label key={key} className="flex items-center gap-2 text-sm text-zinc-300">
+                  <input type="checkbox" className="accent-emerald-500" checked={description[key] === true}
+                    onChange={(e) => change({ [key]: e.target.checked })} />{label}
+                </label>
+              ))}
+            </>
+          ) : <SpawnDescription key={identifier} description={description} path={path} change={change} />}
+        </section>
+        <section className="surface space-y-3">
+          <h2 className="font-semibold">{entity ? "实体生成规则" : "关联实体"}</h2>
+          {links.map(({ path: file }) => (
+            <button key={file} type="button" className="action w-full text-emerald-300" onClick={() => open(file)}>
+              <span className="truncate" title={file}>{file}</span><ArrowRight size={16} />
+            </button>
+          ))}
+          {!links.length && (entity ? (
+            <button type="button" className="action ghost-outline" onClick={() => setCreating(true)}>
+              <Plus size={16} />新建生成规则
+            </button>
+          ) : <p className="text-sm text-zinc-400">项目中未找到同 ID 实体。原版实体无需在项目内定义。</p>)}
+        </section>
+      </div>
+      {entity ? (
+        <section className="surface min-w-0 space-y-4">
+          <h2 className="font-semibold">实体组件</h2>
+          {Object.keys(groups).length > 0 && (
+            <Field label="编辑范围">
+              <select className="control" value={current} onChange={(e) => setGroup(e.target.value)}>
+                <option value="">基础组件</option>
+                {Object.keys(groups).map((id) => <option key={id} value={id} disabled={!isRow(groups[id])}>组件组 · {id}</option>)}
+              </select>
+            </Field>
+          )}
+          <EntityFields key={current} kind={kind} value={current ? obj(groups[current]) : components} code={code}
+            change={(next) => update(current ? { component_groups: { ...groups, [current]: next } } : { components: next })} />
+        </section>
+      ) : (
+        <div className="min-w-0 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-semibold">生成条件 · {conditions.length} 组</h2>
+            <button type="button" className="action primary" onClick={() => update({ conditions: [...conditions, newCondition()] })}>
+              <Plus size={16} />添加条件组
+            </button>
+          </div>
+          <p className="text-sm text-zinc-400">同一组内的限制同时生效。不同条件组可分别设置生成环境、权重和数量。</p>
+          {conditions.map((condition, index) => (
+            <section key={index} className="surface space-y-4">
+              <div className="flex items-center justify-between">
+                <h3 className="font-semibold">条件组 {index + 1}</h3>
+                <button type="button" className="action danger" aria-label={`删除条件组 ${index + 1}`}
+                  disabled={conditions.length === 1} title={conditions.length === 1 ? "至少保留一组" : "删除条件组"}
+                  onClick={() => {
+                    if (window.confirm(`确定删除条件组 ${index + 1} 及其中的所有配置？`))
+                      update({ conditions: conditions.filter((_, i) => i !== index) });
+                  }}><Trash2 size={16} /></button>
+              </div>
+              <EntityFields kind={kind} value={condition} code={code}
+                change={(next) => update({ conditions: conditions.map((c, i) => i === index ? next : c) })} />
+            </section>
+          ))}
+        </div>
+      )}
+      {creating && <CreateEntity kind="spawn_rules" target={identifier} onClose={() => setCreating(false)} onCreated={open} />}
+    </div>
+  );
+}

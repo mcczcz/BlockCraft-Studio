@@ -5,6 +5,8 @@ import { useProjectStore } from "../store/projectStore.js";
 import type { WorkspaceProps } from "../workspace.js";
 import { BlockGuiEditor } from "./BlockGuiEditor.js";
 import { CreateDefinition } from "./DefinitionForm.js";
+import { CreateEntity, EntityGuiEditor } from "./EntityGuiEditor.js";
+import { entityFiles, entityInfo } from "./entity.js";
 import { FileContent } from "./FileContent.js";
 import { LootGuiEditor } from "./LootGuiEditor.js";
 import { EditorAI } from "./assistant/EditorAI.js";
@@ -19,7 +21,7 @@ import {
   type Row,
 } from "./blockLoot.js";
 
-export function BlockLootWorkspace({
+export function DefinitionWorkspace({
   module,
   paths,
   section,
@@ -29,7 +31,8 @@ export function BlockLootWorkspace({
     useProjectStore();
   const [search, setSearch] = useState("");
   const { id, label, icon: Icon } = module;
-  if (id !== "blocks" && id !== "loot_tables") throw new Error("未知编辑器");
+  const entity = id === "entities" || id === "spawn_rules";
+  if (!entity && id !== "blocks" && id !== "loot_tables") throw new Error("未知编辑器");
   const block = id === "blocks";
   const library = label + "库";
   const path =
@@ -42,6 +45,17 @@ export function BlockLootWorkspace({
   }
   const info = (file: string) => {
     const doc = readJson(snapshot, file);
+    if (entity) {
+      const { identifier, detail, valid } = entityInfo(doc, id);
+      return {
+        file,
+        doc,
+        title: identifier || file.split("/").pop()!,
+        detail,
+        valid,
+        keywords: [identifier, file, detail].join(" ").toLowerCase(),
+      };
+    }
     const { identifier, key, components } = blockInfo(doc ?? {});
     const title =
       (block && identifier && (translation(snapshot, "zh_CN", key).value || identifier)) ||
@@ -68,6 +82,13 @@ export function BlockLootWorkspace({
     };
   };
   if (!path || section === "list" || section === "create") {
+    const createProps = {
+      onClose: () => navigate(id),
+      onCreated: (file: string) => {
+        setSearch("");
+        open(file);
+      },
+    };
     const entries = paths
       .map(info)
       .filter((entry) => entry.keywords.includes(search.trim().toLowerCase()));
@@ -93,7 +114,7 @@ export function BlockLootWorkspace({
                 type="search"
                 className="control w-full bg-zinc-900 pl-9"
                 aria-label={"搜索" + label}
-                placeholder={block ? "搜索名称、ID 或路径" : "搜索文件名或掉落物 ID"}
+                placeholder={id === "loot_tables" ? "搜索文件名或掉落物 ID" : "搜索名称、ID 或路径"}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
@@ -143,25 +164,25 @@ export function BlockLootWorkspace({
             ))}
           </div>
         </div>
-        {section === "create" && (
-          <CreateDefinition
-            kind={id}
-            onClose={() => navigate(id)}
-            onCreated={(file) => {
-              setSearch("");
-              open(file);
-            }}
-          />
-        )}
+        {section === "create" &&
+          (entity ? (
+            <CreateEntity kind={id} {...createProps} />
+          ) : (
+            <CreateDefinition kind={id} {...createProps} />
+          ))}
       </div>
     );
   }
   const gui = section === "edit";
   const { doc, valid, title } = info(path);
   function remove() {
-    const links = block
-      ? (references.byPath.get(path)?.[0]?.incoming.length ?? 0)
-      : linkedBlocks(snapshot, path).length;
+    const links = entity
+      ? entityFiles(snapshot, id === "entities" ? "spawn_rules" : "entities").filter(
+          (entry) => entry.identifier === title,
+        ).length
+      : block
+        ? (references.byPath.get(path)?.[0]?.incoming.length ?? 0)
+        : linkedBlocks(snapshot, path).length;
     if (
       !window.confirm(
         "确定删除 " +
@@ -218,7 +239,7 @@ export function BlockLootWorkspace({
               JSON
             </button>
           </div>
-          <EditorAI kind={block ? "block" : "loot"} path={path} />
+          <EditorAI kind={entity ? "file" : block ? "block" : "loot"} path={path} />
           <button
             type="button"
             className="action danger"
@@ -237,9 +258,11 @@ export function BlockLootWorkspace({
             <p className="text-amber-300">
               {!doc
                 ? "无法解析 JSON。"
-                : block
-                  ? "请检查 minecraft:block 的标识符和组件结构。"
-                  : "请检查 pools 数组和各奖池的 entries 数组。"}
+                : entity
+                  ? `请检查 ${entityInfo(doc, id).root} 的标识符和${id === "entities" ? "组件" : "生成条件"}结构。`
+                  : block
+                    ? "请检查 minecraft:block 的标识符和组件结构。"
+                    : "请检查 pools 数组和各奖池的 entries 数组。"}
             </p>
             <button
               type="button"
@@ -252,7 +275,9 @@ export function BlockLootWorkspace({
           </div>
         ) : (
           <div className="h-full overflow-y-auto">
-            {block ? (
+            {entity ? (
+              <EntityGuiEditor kind={id} doc={doc} path={path} save={save} navigate={navigate} />
+            ) : block ? (
               <BlockGuiEditor doc={doc} path={path} save={save} navigate={navigate} />
             ) : (
               <LootGuiEditor doc={doc} path={path} save={save} navigate={navigate} />
