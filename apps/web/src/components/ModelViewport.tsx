@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import * as T from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
+import type { Pose } from "./entityAnimation.js";
 import {
   type Geometry,
   type Model,
@@ -21,6 +22,11 @@ type Props = {
   select: (s: Selection) => void;
   change: (g: Geometry) => void;
   reset: number;
+  animation?: {
+    pose: Pose;
+    playing: boolean;
+    record: (channel: "rotation" | "position", value: V3) => void;
+  };
 };
 const radians = Math.PI / 180;
 function point([x, y, z]: V3) {
@@ -158,12 +164,29 @@ function createScene(canvas: HTMLCanvasElement, get: () => Props) {
         : startPosition.distanceToSquared(node.position) < 1e-12
     )
       return;
-    const { selection: s, model, change } = get();
+    const { selection: s, model, change, animation } = get();
+    const round = (v: number) => Math.round(v * 1000) / 1000;
+    if (animation) {
+      const bone = model.geo.bones[s.bone]!;
+      if (control.mode === "rotate") {
+        const { x, y, z } = node.rotation;
+        const rest = bone.rotation ?? zero;
+        animation.record("rotation", [
+          round(-x / radians - rest[0]),
+          round(-y / radians - rest[1]),
+          round(z / radians - rest[2]),
+        ]);
+      } else {
+        const d = node.position.clone().sub(startPosition);
+        const p = animation.pose[bone.name]?.position ?? zero;
+        animation.record("position", [round(p[0] - d.x), round(p[1] + d.y), round(p[2] + d.z)]);
+      }
+      return;
+    }
     const geo = structuredClone(model.geo),
       b = geo.bones[s.bone]!;
     const cube = s.cube === undefined ? undefined : b.cubes![s.cube]!;
 
-    const round = (v: number) => Math.round(v * 1000) / 1000;
     if (control.mode === "rotate") {
       const { x, y, z } = node.rotation;
       if (cube && !cube.pivot) cube.pivot = center(cube);
@@ -212,6 +235,34 @@ function createScene(canvas: HTMLCanvasElement, get: () => Props) {
     orbit.update();
     render();
   }
+  let nodes: T.Group[] = [];
+  const origins: T.Vector3[] = [];
+  function pose() {
+    const { animation, model } = get();
+    if (!animation) return;
+    model.geo.bones.forEach((bone, i) => {
+      const node = nodes[i]!;
+      const offsets = animation.pose[bone.name];
+      node.position.copy(origins[i]!);
+      const rotation = bone.rotation ?? zero;
+      if (!offsets) {
+        orient(node, rotation);
+        node.scale.setScalar(1);
+        return;
+      }
+      const [x, y, z] = offsets.position;
+      node.position.x -= x;
+      node.position.y += y;
+      node.position.z += z;
+      orient(node, [
+        rotation[0] + offsets.rotation[0],
+        rotation[1] + offsets.rotation[1],
+        rotation[2] + offsets.rotation[2],
+      ]);
+      node.scale.set(...offsets.scale);
+    });
+    render();
+  }
   function update(mode: Mode) {
     clear();
     const {
@@ -232,7 +283,7 @@ function createScene(canvas: HTMLCanvasElement, get: () => Props) {
       };
       next.src = "data:image/png;base64," + texture;
     }
-    const nodes = geo.bones.map(() => new T.Group());
+    nodes = geo.bones.map(() => new T.Group());
     const indices = new Map(geo.bones.map((b, i) => [b.name, i]));
     geo.bones.forEach((b, i) => {
       const parent = indices.get(b.parent ?? "");
@@ -240,6 +291,7 @@ function createScene(canvas: HTMLCanvasElement, get: () => Props) {
         pivot = point(b.pivot ?? zero);
       bone.position.copy(pivot);
       if (parent !== undefined) bone.position.sub(point(geo.bones[parent]!.pivot ?? zero));
+      origins[i] = bone.position.clone();
       orient(bone, b.rotation);
       (parent === undefined ? group : nodes[parent]!).add(bone);
       if (s.bone === i && s.cube === undefined && mode !== "view") control.attach(bone);
@@ -255,7 +307,7 @@ function createScene(canvas: HTMLCanvasElement, get: () => Props) {
         mesh.userData.selection = { bone: i, cube: j };
         holder.add(mesh);
         meshes.push(mesh);
-        if (i === s.bone && (s.cube === undefined || s.cube === j)) {
+        if (!get().animation?.playing && i === s.bone && (s.cube === undefined || s.cube === j)) {
           const line = new T.LineSegments(new T.EdgesGeometry(box), outline);
           line.renderOrder = 2;
           mesh.add(line);
@@ -268,6 +320,7 @@ function createScene(canvas: HTMLCanvasElement, get: () => Props) {
   }
   return {
     update,
+    pose,
     fit,
     dispose() {
       image = undefined;
@@ -305,8 +358,11 @@ export function ModelViewport(props: Props) {
     };
   }, []);
   useEffect(() => {
-    scene.current?.update(mode);
-  }, [props.model, props.selection, mode]);
+    scene.current?.update(props.animation?.playing ? "view" : mode);
+  }, [props.model, props.selection, mode, props.animation?.playing]);
+  useEffect(() => {
+    scene.current?.pose();
+  }, [props.model, props.selection, mode, props.animation?.pose, props.animation?.playing]);
   useEffect(() => {
     scene.current?.fit();
   }, [props.reset]);
@@ -319,6 +375,7 @@ export function ModelViewport(props: Props) {
             key={m}
             className="action px-2 text-xs"
             aria-pressed={mode === m}
+            disabled={props.animation?.playing}
             onClick={() => setMode(m)}
           >
             {["查看", "移动", "旋转"][i]}
@@ -348,11 +405,17 @@ export function ModelViewport(props: Props) {
         )}
       </div>
       <p className="px-3 py-2 text-xs text-zinc-400">
-        {mode === "view"
-          ? "点击模型选方块，滚轮缩放。"
-          : mode === "translate"
-            ? "拖动彩色箭头移动，按半格吸附。"
-            : "拖动圆环旋转，每次吸附 5°。"}{" "}
+        {props.animation
+          ? props.animation.playing
+            ? "正在预览当前动作，暂停后可编辑。"
+            : mode === "view"
+              ? "点模型选骨骼，滚轮缩放。"
+              : "拖动操作轴，松开后自动记录关键帧。"
+          : mode === "view"
+            ? "点击模型选方块，滚轮缩放。"
+            : mode === "translate"
+              ? "拖动彩色箭头移动，按半格吸附。"
+              : "拖动圆环旋转，每次吸附 5°。"}{" "}
         拖动空白处转动视角。
       </p>
     </div>

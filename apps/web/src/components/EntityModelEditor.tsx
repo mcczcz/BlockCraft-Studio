@@ -3,6 +3,7 @@ import {
   Bone as BoneIcon,
   Box,
   Boxes,
+  Clapperboard,
   Copy,
   Plus,
   Redo2,
@@ -37,6 +38,7 @@ import {
 const Viewport = lazy(() =>
   import("./ModelViewport.js").then((m) => ({ default: m.ModelViewport })),
 );
+const AnimationEditor = lazy(() => import("./AnimationEditor.js"));
 const labels: Record<string, string> = {
   body: "身体",
   head: "头部",
@@ -75,6 +77,7 @@ export function EntityAppearance({ identifier }: { identifier: string }) {
   const snapshot = useProjectStore((s) => s.snapshot);
   const files = useMemo(() => modelFiles(snapshot, identifier), [snapshot, identifier]);
   const [opened, setOpened] = useState<Files>();
+  const [animating, setAnimating] = useState<Files>();
   const model = files.file;
   return (
     <section className="surface space-y-3">
@@ -98,6 +101,31 @@ export function EntityAppearance({ identifier }: { identifier: string }) {
         {model ? "编辑实体模型" : "新建或导入模型"}
       </button>
       {opened && <Editor files={opened} close={() => setOpened(undefined)} />}
+      <div className="space-y-2 border-t border-ink/10 pt-3">
+        <button
+          type="button"
+          className="action ghost-outline w-full"
+          disabled={!model}
+          onClick={() => setAnimating(files)}
+        >
+          <Clapperboard size={16} />
+          编辑骨骼动画
+        </button>
+        <p className="text-xs leading-5 text-zinc-400">
+          {model
+            ? "用时间轴制作动作，设置实体在何时播放。"
+            : "先保存并绑定模型，即可制作点头、行走等动作。"}
+        </p>
+      </div>
+      {animating && (
+        <Suspense fallback={<p className="text-xs">正在加载动画编辑器…</p>}>
+          <AnimationEditor
+            files={animating}
+            labels={labels}
+            close={() => setAnimating(undefined)}
+          />
+        </Suspense>
+      )}
     </section>
   );
 }
