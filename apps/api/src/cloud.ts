@@ -7,6 +7,7 @@ import {
 } from "@mc-studio/bedrock";
 import { and, count, desc, eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
+import { getConnInfo } from "@hono/node-server/conninfo";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import {
@@ -45,7 +46,39 @@ const summary = {
 };
 const account = { ...publicFields, disabled: users.disabled, ...quotaFields };
 const uuid = z.string().uuid();
-const loginAttempts = new Map<string, number>();
+const loginAttempts = new Map<string, { count: number; expiresAt: number }>();
+const loginWindowMs = 60_000;
+const loginBucketLimit = 20_000;
+const dummyPasswordHash = "00000000000000000000000000000000:" + "0".repeat(128);
+let loginChecks = 0;
+
+function allowLogin(keys: string[]) {
+  const now = Date.now();
+  if (++loginChecks % 128 === 0) {
+    for (const [key, entry] of loginAttempts) {
+      if (entry.expiresAt <= now) loginAttempts.delete(key);
+    }
+  }
+  for (const key of keys) {
+    const entry = loginAttempts.get(key);
+    if (entry && entry.expiresAt > now && entry.count >= (key.startsWith("ip:") ? 60 : 10)) {
+      return false;
+    }
+  }
+  for (const key of keys) {
+    const entry = loginAttempts.get(key);
+    loginAttempts.set(key, {
+      count: entry && entry.expiresAt > now ? entry.count + 1 : 1,
+      expiresAt: entry && entry.expiresAt > now ? entry.expiresAt : now + loginWindowMs,
+    });
+  }
+  while (loginAttempts.size > loginBucketLimit) {
+    const oldest = loginAttempts.keys().next().value;
+    if (oldest === undefined) break;
+    loginAttempts.delete(oldest);
+  }
+  return true;
+}
 
 function validPatch(patch: VfsPatch) {
   try {
@@ -88,15 +121,17 @@ export function cloudRoutes(entrySchema: z.ZodType<VfsEntry>) {
     const parsed = credentials.safeParse(await c.req.json());
     if (!parsed.success) return c.json({ error: "用户名或密码错误。" }, 401);
     const { username, password } = parsed.data;
-    const attempts = loginAttempts.get(username) ?? 0;
-    if (attempts >= 10) return c.json({ error: "登录尝试过多，请一分钟后再试。" }, 429);
-    if (!attempts) setTimeout(() => loginAttempts.delete(username), 60000).unref();
-    loginAttempts.set(username, attempts + 1);
+    const address = getConnInfo(c).remote.address ?? "unknown";
+    const keys = ["ip:" + address, "pair:" + address + ":" + username.toLowerCase()];
+    if (!allowLogin(keys)) return c.json({ error: "登录尝试过多，请一分钟后再试。" }, 429);
     const [record] = await getDb().select().from(users).where(eq(users.username, username));
-    if (!record || record.disabled || !(await verifyPassword(password, record.passwordHash))) {
+    const verified = record && !record.disabled
+      ? await verifyPassword(password, record.passwordHash)
+      : (await verifyPassword(password, dummyPasswordHash), false);
+    if (!record || record.disabled || !verified) {
       return c.json({ error: "用户名或密码错误。" }, 401);
     }
-    loginAttempts.delete(username);
+    for (const key of keys) loginAttempts.delete(key);
     const user = { id: record.id, username: record.username, role: record.role };
     await signIn(c, user);
     return c.json({ user });

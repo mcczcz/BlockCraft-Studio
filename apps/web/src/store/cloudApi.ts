@@ -39,17 +39,27 @@ async function request<T>(
 ): Promise<T> {
   const headers = new Headers({ "X-Studio-Client": "web", "Content-Type": "application/json" });
   if (user) headers.set("X-Studio-User", user.id);
-  const response = await fetch("/api/cloud" + path, {
-    method,
-    headers,
-    body: JSON.stringify(body),
-    cache: "no-store",
-  }).catch(() => {
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 30_000);
+  let response: Response;
+  let data: { error?: string };
+  try {
+    response = await fetch("/api/cloud" + path, {
+      method,
+      headers,
+      body: JSON.stringify(body),
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    data = await response.json().catch(() => {
+      throw new CloudError("云端服务不可用，请检查后端。", response.status);
+    });
+  } catch (error) {
+    if (error instanceof CloudError) throw error;
     throw new CloudError("无法连接云端，请检查网络或启动后端。", 0);
-  });
-  const data = await response.json().catch(() => {
-    throw new CloudError("云端服务不可用，请检查后端。", response.status);
-  });
+  } finally {
+    window.clearTimeout(timeout);
+  }
   if (!response.ok) throw new CloudError(data.error || "云端请求失败。", response.status);
   return data;
 }

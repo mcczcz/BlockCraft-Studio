@@ -25,7 +25,8 @@ import {
 } from "@mc-studio/bedrock";
 import { analyze, exportArchive as compressArchive } from "./background.js";
 import { create } from "zustand";
-import { saveVersion } from "./history.js";
+import { deleteProjectHistory, saveVersion } from "./history.js";
+import { hasUnsavedDrafts } from "./draftGuard.js";
 import { rememberLocation, savedPath } from "./editorLocation.js";
 import {
   type CloudUser,
@@ -40,6 +41,7 @@ import {
   type ProjectData,
   type RecentProject,
   listRecentProjects,
+  deleteProject,
   readProject,
   saveProject,
 } from "./projectDatabase.js";
@@ -408,6 +410,8 @@ async function writeProject(commitMessage?: string): Promise<void> {
     : saveProject(state.projectId, capture(state));
   pending = write
     .then((summary) => {
+      const current = useProjectStore.getState();
+      if (current.projectId !== state.projectId || current.user?.id !== state.user?.id) return;
       useProjectStore.setState((current) => ({
         recent: [summary, ...current.recent.filter((item) => item.id !== summary.id)],
         revision: "revision" in summary ? String(summary.revision) : null,
@@ -415,9 +419,13 @@ async function writeProject(commitMessage?: string): Promise<void> {
         conflict: false,
         saveStatus: current.snapshot === state.snapshot ? "saved" : "pending",
       }));
-      if (state.user) cloudBase = state.snapshot;
+      if (state.user && useProjectStore.getState().projectId === state.projectId) {
+        cloudBase = state.snapshot;
+      }
     })
     .catch((err) => {
+      const current = useProjectStore.getState();
+      if (current.projectId !== state.projectId || current.user?.id !== state.user?.id) throw err;
       // A rejected version does not invalidate an already saved working copy.
       if (commitMessage && state.saveStatus === "saved" && err instanceof CloudError &&
         (err.status === 413 || err.status === 422)) throw err;
@@ -443,15 +451,62 @@ async function writeProject(commitMessage?: string): Promise<void> {
 export async function saveConflictCopy() {
   const state = useProjectStore.getState();
   if (!state.conflict || pending) return;
-  useProjectStore.setState({
-    projectId: crypto.randomUUID(),
-    projectName: state.projectName + "（副本）",
-    revision: null,
-    conflict: false,
-    saveStatus: "pending",
-    saveError: "",
-  });
-  await flushProject();
+  const id = crypto.randomUUID();
+  const project = { ...capture(state), projectName: state.projectName + "（副本）" };
+  if (state.user) {
+    const summary = await saveCloudProject(state.user, id, project, null);
+    const current = useProjectStore.getState();
+    if (current.projectId !== state.projectId) return;
+    cloudBase = project.snapshot;
+    useProjectStore.setState({
+      projectId: id,
+      projectName: project.projectName,
+      revision: summary.revision,
+      recent: [summary, ...current.recent.filter((item) => item.id !== id)],
+      conflict: false,
+      saveStatus: "saved",
+      saveError: "",
+    });
+  } else {
+    const summary = await saveProject(id, project);
+    const current = useProjectStore.getState();
+    if (current.projectId !== state.projectId) return;
+    useProjectStore.setState({
+      projectId: id,
+      projectName: project.projectName,
+      revision: null,
+      recent: [summary, ...current.recent.filter((item) => item.id !== id)],
+      conflict: false,
+      saveStatus: "saved",
+      saveError: "",
+    });
+  }
+}
+
+export async function deleteLocalProject(id: string) {
+  const state = useProjectStore.getState();
+  if (state.user) throw new Error("请退出账号后管理本机项目。");
+  if (id === state.projectId) await flushProject();
+  await deleteProject(id);
+  await deleteProjectHistory({ user: null, projectId: id });
+  const editorPrefix = `studio-editor:guest:${id}`;
+  const tabsKey = `studio-tabs:guest:${id}`;
+  const folderPrefix = `studio-folders:guest:${id}`;
+  try {
+    for (let index = localStorage.length - 1; index >= 0; index--) {
+      const key = localStorage.key(index);
+      if (key === editorPrefix || key?.startsWith(folderPrefix)) localStorage.removeItem(key);
+    }
+    sessionStorage.removeItem(tabsKey);
+  } catch {
+    // IndexedDB deletion remains complete when browser storage is unavailable.
+  }
+  useProjectStore.setState((current) => ({
+    recent: current.recent.filter((item) => item.id !== id),
+    ...(current.projectId === id
+      ? { projectId: crypto.randomUUID(), revision: null, saveStatus: "saved" as const, saveError: "", conflict: false }
+      : {}),
+  }));
 }
 
 export async function commitCloudVersion(message: string) {
@@ -521,6 +576,11 @@ export async function initializeProjects(localOnly = false) {
     } else void flushProject().catch(() => {});
   });
   window.addEventListener("beforeunload", (event) => {
-    if (useProjectStore.getState().saveStatus !== "saved") event.preventDefault();
+    if (useProjectStore.getState().saveStatus !== "saved" || hasUnsavedDrafts()) event.preventDefault();
+  });
+  window.addEventListener("online", () => {
+    if (user && useProjectStore.getState().saveStatus !== "saved") {
+      void flushProject().catch(() => {});
+    }
   });
 }

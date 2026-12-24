@@ -23,7 +23,17 @@ function database() {
         request.result.createObjectStore("projects");
         request.result.createObjectStore("recent", { keyPath: "id" });
       };
-      request.onsuccess = () => resolve(request.result);
+      request.onsuccess = () => {
+        const db = request.result;
+        db.onclose = () => {
+          connection = undefined;
+        };
+        db.onversionchange = () => {
+          db.close();
+          connection = undefined;
+        };
+        resolve(db);
+      };
       request.onerror = () => reject(request.error);
     });
     connection.catch(() => {
@@ -72,3 +82,15 @@ export async function saveProject(id: string, data: ProjectData) {
   });
   return summary;
 }
+
+export async function deleteProject(id: string) {
+  const db = await database();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(["projects", "recent"], "readwrite");
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error);
+    tx.objectStore("projects").delete(id);
+    tx.objectStore("recent").delete(id);
+  });
+}
+

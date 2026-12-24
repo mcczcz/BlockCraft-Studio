@@ -2,6 +2,7 @@ import path from "node:path";
 import { serveStatic } from "@hono/node-server/serve-static";
 import {
   TARGET_BEDROCK_VERSION,
+  normalizeVfsPath,
   type VfsSnapshot,
   VirtualFileSystem,
   validateProject,
@@ -11,6 +12,7 @@ import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { routePath } from "hono/route";
 import { cors } from "hono/cors";
+import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import { type AiConfig, readAiConfig, reasoningEffortSchema } from "./ai/config.js";
 import { getAiModel } from "./ai/client.js";
@@ -30,7 +32,20 @@ const vfsEntrySchema = z.discriminatedUnion("kind", [
 
 const vfsSnapshotSchema = z.object({
   version: z.literal(1),
-  files: z.record(z.string(), vfsEntrySchema),
+  files: z.record(
+    z.string().max(512),
+    z.discriminatedUnion("kind", [
+      z.object({ kind: z.literal("text"), content: z.string().max(4 * 1024 * 1024) }),
+      z.object({ kind: z.literal("binary"), base64: z.string().max(32 * 1024 * 1024).base64() }),
+    ]),
+  ).refine((files) => Object.keys(files).length <= 10_000, "Too many files")
+    .refine((files) => Object.entries(files).every(([filePath]) => {
+      try {
+        return normalizeVfsPath(filePath) === filePath;
+      } catch {
+        return false;
+      }
+    }), "Invalid file path"),
 });
 
 const aiAssistRequestSchema = z.object({
@@ -93,7 +108,7 @@ export function createApp() {
     });
   });
 
-  app.post("/api/bedrock/validate", async (c) => {
+  app.post("/api/bedrock/validate", bodyLimit({ maxSize: 64 * 1024 * 1024 }), async (c) => {
     const parsed = vfsSnapshotSchema.safeParse(await c.req.json());
     if (!parsed.success) {
       return c.json({ error: "Invalid VFS snapshot", details: parsed.error.flatten() }, 400);
@@ -122,7 +137,7 @@ export function createApp() {
 
   app.get("/api/ai/models", (c) => c.json({ models: c.var.ai.models }));
 
-  app.post("/api/ai/assist", async (c) => {
+  app.post("/api/ai/assist", bodyLimit({ maxSize: 64 * 1024 * 1024 }), async (c) => {
     const parsed = aiAssistRequestSchema.safeParse(await c.req.json());
     if (!parsed.success) {
       return c.json({ error: "Invalid request body", details: parsed.error.flatten() }, 400);

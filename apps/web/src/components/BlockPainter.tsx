@@ -1,6 +1,7 @@
 import { VirtualFileSystem, type VfsSnapshot } from "@mc-studio/bedrock";
 import { useRef, useState } from "react";
 import { useProjectStore } from "../store/projectStore.js";
+import { useUnsavedDraft } from "../store/draftGuard.js";
 import { type Row, blockInfo, obj, str, withComponents, readJson, isRow } from "./blockLoot.js";
 import { Panel } from "./Panel.js";
 import { PixelEditor, type PixelSession } from "./PixelEditor.js";
@@ -261,6 +262,7 @@ export function BlockPainter({
   for (const side of reset) delete sources[side];
   Object.assign(sources, cache);
   const dirty = changed.size > 0 || reset.size > 0;
+  useUnsavedDraft(dirty);
   function switchTo(next: Target) {
     if (next === target) return;
     const session = sessions.current.get(target);

@@ -12,6 +12,7 @@ import {
   Upload,
 } from "lucide-react";
 import { useProjectStore } from "../store/projectStore.js";
+import { useUnsavedDraft } from "../store/draftGuard.js";
 import { Panel } from "./Panel.js";
 import { IconButton } from "./PixelLayers.js";
 import { ModelViewport } from "./ModelViewport.js";
@@ -101,6 +102,7 @@ function Studio({ files, labels, close, model }: Props & { model: Model }) {
   const last = all.reduce((end, f) => Math.max(end, f.time), 0);
   const unknown = Object.keys(tracks).filter((key) => !bones.some((b) => b.name === key));
   const dirty = draft !== clean;
+  useUnsavedDraft(dirty);
   const walk = bones.some((b) => /^(front|back)_(left|right)$/.test(b.name));
   const valid = all.length > 0 && (!unknown.length || !!binding) && !!alias;
   function seek(t: number) {

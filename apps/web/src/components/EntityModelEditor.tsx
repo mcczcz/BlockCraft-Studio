@@ -12,6 +12,7 @@ import {
   Upload,
 } from "lucide-react";
 import { useProjectStore } from "../store/projectStore.js";
+import { useUnsavedDraft } from "../store/draftGuard.js";
 import { obj, str } from "./blockLoot.js";
 import { Panel } from "./Panel.js";
 import { PngInput } from "./PngInput.js";
@@ -147,6 +148,7 @@ function Editor({ files, close }: { files: Files; close: () => void }) {
   const cube = s.cube === undefined ? undefined : bone?.cubes?.[s.cube];
   const { texture_width: width, texture_height: height } = description;
   const changed = model !== start.step.model;
+  useUnsavedDraft(changed);
   const textures = useMemo(
     () => Object.keys(files.snapshot.files).filter((p) => /^RP\/textures\/.+\.png$/i.test(p)),
     [files],

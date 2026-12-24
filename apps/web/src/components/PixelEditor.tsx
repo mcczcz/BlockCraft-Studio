@@ -35,6 +35,7 @@ import {
   useState,
 } from "react";
 import { useProjectStore } from "../store/projectStore.js";
+import { useUnsavedDraft } from "../store/draftGuard.js";
 import { Panel } from "./Panel.js";
 import { IconButton, PixelLayers } from "./PixelLayers.js";
 import {
@@ -201,6 +202,7 @@ export function PixelEditor({
   const rgba = color + alpha.toString(16).padStart(2, "0");
   const brush = { size: brushSize, mirrorX, mirrorY, rgba };
   const dirty = layers !== original.current;
+  useUnsavedDraft(dirty);
   const aiDirty =
     dirty ||
     copy !== defaultCopy ||

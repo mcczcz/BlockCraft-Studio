@@ -11,7 +11,17 @@ function historyDb() {
     connection = new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open("mc-addon-studio-history", 1);
       request.onupgradeneeded = () => request.result.createObjectStore("versions");
-      request.onsuccess = () => resolve(request.result);
+      request.onsuccess = () => {
+        const db = request.result;
+        db.onclose = () => {
+          connection = undefined;
+        };
+        db.onversionchange = () => {
+          db.close();
+          connection = undefined;
+        };
+        resolve(db);
+      };
       request.onerror = () => reject(request.error);
     });
     connection.catch(() => {
@@ -63,5 +73,15 @@ export async function readVersion(key: HistoryKey) {
     request.onsuccess = () =>
       request.result ? resolve(request.result) : reject(new Error("该版本已过期。"));
     request.onerror = () => reject(request.error);
+  });
+}
+
+export async function deleteProjectHistory(scope: Scope) {
+  const db = await historyDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction("versions", "readwrite");
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error);
+    tx.objectStore("versions").delete(range(scope));
   });
 }

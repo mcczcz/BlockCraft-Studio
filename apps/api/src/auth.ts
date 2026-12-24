@@ -26,11 +26,15 @@ export async function hashPassword(password: string): Promise<string> {
 }
 
 export async function verifyPassword(password: string, stored: string): Promise<boolean> {
-  const [salt, encoded] = stored.split(":");
-  if (!salt || !encoded) return false;
+  const parts = stored.split(":");
+  if (parts.length !== 2) return false;
+  const [salt, encoded] = parts;
+  if (!salt || !encoded || !/^[0-9a-f]{32}$/i.test(salt) || !/^[0-9a-f]{128}$/i.test(encoded)) {
+    return false;
+  }
   const expected = Buffer.from(encoded, "hex");
-  const actual = (await scrypt(password, salt, expected.length)) as Buffer;
-  return actual.length === expected.length && timingSafeEqual(actual, expected);
+  const actual = (await scrypt(password, salt, 64)) as Buffer;
+  return timingSafeEqual(actual, expected);
 }
 
 export async function ensureInitialAdmin() {

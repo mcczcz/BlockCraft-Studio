@@ -8,7 +8,7 @@ import { ArrowLeft, Check, FolderPlus, History, Package, Settings2, Trash2 } fro
 import { useState } from "react";
 import { deleteCloudProject } from "../store/cloudApi.js";
 import { listRecentProjects, type RecentProject } from "../store/projectDatabase.js";
-import { useProjectStore } from "../store/projectStore.js";
+import { deleteLocalProject, useProjectStore } from "../store/projectStore.js";
 import { Panel } from "./Panel.js";
 import { PngInput } from "./PngInput.js";
 import {
@@ -250,6 +250,23 @@ export function ProjectPanel({ initial, onClose, onOpen, onHistory }: Props) {
                     onClick={() => {
                       setError("");
                       setDeleting(item);
+                    }}
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                )}
+                {!user && (
+                  <button
+                    type="button"
+                    className="action danger shrink-0"
+                    title="删除本机项目"
+                    aria-label={"删除本机项目「" + item.projectName + "」"}
+                    disabled={busy}
+                    onClick={() => {
+                      if (!window.confirm(`永久删除本机项目「${item.projectName}」及其历史版本？`)) return;
+                      void run(async () => {
+                        await deleteLocalProject(item.id);
+                      });
                     }}
                   >
                     <Trash2 size={16} />
