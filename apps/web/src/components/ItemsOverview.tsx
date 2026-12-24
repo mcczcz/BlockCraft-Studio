@@ -6,6 +6,7 @@ import type { Navigate } from "../workspace.js";
 import { LibraryHeader, ResourceCard } from "./ResourceLibrary.js";
 import { ItemArt } from "./ItemArt.js";
 import { ItemWorkshop } from "./ItemWorkshop.js";
+import { summarizeItemStats } from "./itemSummary.js";
 import { Panel } from "./Panel.js";
 import { VanillaButton } from "./VanillaPicker.js";
 
@@ -29,6 +30,7 @@ const filters = [
 
 export function ItemsOverview({ onOpenItem, navigate }: ItemsOverviewProps) {
   const snapshot = useProjectStore((state) => state.snapshot);
+  const validation = useProjectStore((state) => state.validation);
   const [search, setSearch] = useState("");
   const [tool, setTool] = useState<"more" | "batch" | "gear" | "templates" | null>(null);
   const [categoryFilter, setCategoryFilter] = useState("all");
@@ -37,6 +39,18 @@ export function ItemsOverview({ onOpenItem, navigate }: ItemsOverviewProps) {
     const vfs = VirtualFileSystem.fromSnapshot(snapshot);
     return listRegisteredItems(vfs);
   }, [snapshot]);
+
+  const issueCountByPath = useMemo(() => {
+    const map = new Map<string, { errors: number; warnings: number }>();
+    for (const issue of validation.issues) {
+      if (!issue.path) continue;
+      const entry = map.get(issue.path) ?? { errors: 0, warnings: 0 };
+      if (issue.severity === "error") entry.errors++;
+      else entry.warnings++;
+      map.set(issue.path, entry);
+    }
+    return map;
+  }, [validation.issues]);
 
   const filteredItems = items.filter((item) => {
     if (categoryFilter !== "all" && item.menuCategory !== categoryFilter) {
@@ -130,9 +144,11 @@ export function ItemsOverview({ onOpenItem, navigate }: ItemsOverviewProps) {
             : "没有匹配的物品，试试其他分类或关键词。"}
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-3 @[19rem]:grid-cols-2 @xl:grid-cols-3 @xl:gap-4 @4xl:grid-cols-4">
+        <div className="grid grid-cols-1 gap-3 @[19rem]:grid-cols-2 @xl:grid-cols-3 @4xl:grid-cols-4">
           {filteredItems.map((item) => {
             const name = item.displayNameZh || item.displayNameEn || item.identifier;
+            const stats = summarizeItemStats(item);
+            const issues = issueCountByPath.get(item.path);
             return (
               <ResourceCard
                 key={item.path}
@@ -143,27 +159,47 @@ export function ItemsOverview({ onOpenItem, navigate }: ItemsOverviewProps) {
                 navigate={navigate}
               >
                 <ItemArt item={item} />
-                <span className="block w-full p-3">
-                  <span className="flex items-center gap-2">
-                    <strong className="truncate text-sm font-semibold text-zinc-100 sm:text-base">
+                <span className="block w-full space-y-1.5 p-2.5">
+                  <span className="flex items-center gap-1.5">
+                    <strong className="min-w-0 flex-1 truncate text-sm font-semibold text-zinc-100">
                       {name}
                     </strong>
-                    <span className="ml-auto hidden shrink-0 text-xs text-zinc-400 @xl:inline">
+                    <span className="shrink-0 text-[11px] text-zinc-400">
                       {CATEGORY_LABELS[item.menuCategory]}
                     </span>
                   </span>
                   {item.identifier && item.identifier !== name && (
-                    <code className="mt-1 block truncate text-xs text-zinc-400">
+                    <code className="block truncate font-mono text-[11px] text-zinc-400">
                       {item.identifier}
                     </code>
                   )}
-                  {item.parseError && (
-                    <span
-                      title={item.parseError}
-                      className="mt-1 flex items-center gap-1 text-xs text-red-300"
-                    >
-                      <AlertTriangle size={14} aria-hidden="true" />
-                      修复 JSON
+                  {(stats.length > 0 || item.parseError || issues) && (
+                    <span className="flex flex-wrap items-center gap-1 pt-0.5">
+                      {stats.map((stat) => (
+                        <span key={stat} className="chip py-0 text-[10px] tabular-nums">
+                          {stat}
+                        </span>
+                      ))}
+                      {item.parseError ? (
+                        <span
+                          title={item.parseError}
+                          className="inline-flex items-center gap-1 rounded-full bg-red-500/15 px-2 py-0 text-[10px] text-red-300"
+                        >
+                          <AlertTriangle size={11} aria-hidden="true" />
+                          JSON 错误
+                        </span>
+                      ) : issues ? (
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-full px-2 py-0 text-[10px] ${
+                            issues.errors > 0
+                              ? "bg-red-500/15 text-red-300"
+                              : "bg-amber-500/15 text-amber-300"
+                          }`}
+                        >
+                          <AlertTriangle size={11} aria-hidden="true" />
+                          {issues.errors > 0 ? `${issues.errors} 错误` : `${issues.warnings} 警告`}
+                        </span>
+                      ) : null}
                     </span>
                   )}
                 </span>

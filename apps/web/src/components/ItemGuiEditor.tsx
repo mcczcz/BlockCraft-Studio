@@ -11,7 +11,7 @@ import {
   getItemComponentSpec,
   type parseItemDocument,
 } from "@mc-studio/bedrock";
-import { Check, Code2, Grid3X3, Plus, Search, Trash2 } from "lucide-react";
+import { Check, ChevronDown, Code2, Grid3X3, Info, Plus, Search, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { EditorScroll } from "./editorTabs.js";
 import { useProjectStore } from "../store/projectStore.js";
@@ -92,6 +92,126 @@ function writeFieldValue(
   return base;
 }
 
+const SCALAR_TYPES = new Set(["integer", "number", "string", "enum", "boolean"]);
+const INLINE_CARD_TYPES = new Set(["integer", "number", "enum", "boolean"]);
+const WIDE_FIELD_TYPES = new Set([
+  "rules",
+  "icons",
+  "item",
+  "block",
+  "entity",
+  "conditions",
+  "interaction",
+  "textColor",
+  "color",
+]);
+
+function computeFieldSpans(fields: readonly ComponentFieldSpec[]): Array<1 | 2> {
+  const baseWide = fields.map((field, index) => {
+    if (WIDE_FIELD_TYPES.has(field.type)) return true;
+    if (field.type === "range") {
+      const prevRange = fields[index - 1]?.type === "range";
+      const nextRange = fields[index + 1]?.type === "range";
+      return !prevRange && !nextRange;
+    }
+    return false;
+  });
+  const spans: Array<1 | 2> = [];
+  let col: 0 | 1 = 0;
+  for (let i = 0; i < fields.length; i++) {
+    if (baseWide[i]) {
+      spans.push(2);
+      col = 0;
+      continue;
+    }
+    if (fields[i]?.type === "boolean" && col === 0 && (i === fields.length - 1 || baseWide[i + 1])) {
+      spans.push(2);
+      col = 0;
+      continue;
+    }
+    spans.push(1);
+    col = col === 0 ? 1 : 0;
+  }
+  return spans;
+}
+
+function SwitchControl({
+  id,
+  checked,
+  onToggle,
+}: { id: string; checked: boolean; onToggle: () => void }) {
+  return (
+    <button
+      id={id}
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      onClick={onToggle}
+      className={`inline-flex shrink-0 items-center gap-2 rounded-full border px-2 py-1 text-xs font-medium transition-colors ${
+        checked
+          ? "border-emerald-500/40 bg-emerald-500/12 text-emerald-300"
+          : "border-ink/10 bg-ink/[0.03] text-zinc-400 hover:border-ink/18"
+      }`}
+    >
+      <span
+        aria-hidden="true"
+        className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors ${
+          checked ? "bg-emerald-500" : "bg-ink/20"
+        }`}
+      >
+        <span
+          className={`h-3 w-3 rounded-full bg-white shadow-xs transition-transform ${
+            checked ? "translate-x-3.5" : "translate-x-0.5"
+          }`}
+        />
+      </span>
+      <span className="pr-1">{checked ? "已开启" : "已关闭"}</span>
+    </button>
+  );
+}
+
+function NumberControl({
+  id,
+  field,
+  value,
+  onChange,
+  className = "w-full",
+}: {
+  id: string;
+  field: ComponentFieldSpec;
+  value: unknown;
+  onChange: (num: number) => void;
+  className?: string;
+}) {
+  return (
+    <div className={`relative ${className}`}>
+      <input
+        id={id}
+        type="number"
+        inputMode={field.type === "integer" ? "numeric" : "decimal"}
+        onFocus={(e) => e.target.select()}
+        min={field.min}
+        max={field.max}
+        step={field.step ?? (field.type === "integer" ? 1 : 0.1)}
+        className={`control w-full tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none ${
+          field.unit ? "pr-9" : ""
+        }`}
+        value={typeof value === "number" ? value : ""}
+        onChange={(e) => {
+          const num = e.target.valueAsNumber;
+          if (Number.isNaN(num)) return;
+          onChange(num);
+        }}
+      />
+      {field.unit && (
+        <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-xs text-zinc-400">
+          {field.unit}
+        </span>
+      )}
+    </div>
+  );
+}
+
 export function ItemGuiEditor({
   parsed,
   filePath,
@@ -111,6 +231,8 @@ export function ItemGuiEditor({
   const [categoryFilter, setCategoryFilter] = useState<"all" | ComponentCategory>("all");
 
   const [pendingRemoval, setPendingRemoval] = useState<string | null>(null);
+  const [openInfo, setOpenInfo] = useState<Record<string, boolean>>({});
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   if (!parsed.ok) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
@@ -165,34 +287,37 @@ export function ItemGuiEditor({
   return (
     <EditorScroll path={filePath}>
       <div className="page grid items-start gap-4 lg:grid-cols-[minmax(17rem,1fr)_minmax(0,2fr)] lg:gap-6">
-        <div className="min-w-0 space-y-4">
+        <div className="min-w-0 space-y-3">
           {item && <ItemPreview item={item} />}
-          <section className="surface">
-            <h2 className="mb-4 text-base font-semibold">基本信息</h2>
-            <p className="mb-3 text-xs text-zinc-400">
-              物品格式 {doc.formatVersion}
-              {doc.formatVersion !== TARGET_FORMAT_VERSION && (
-                <span className="block mt-1 text-amber-300">
-                  组件目录使用 {TARGET_FORMAT_VERSION}，部分字段可能与当前格式不兼容。
-                </span>
-              )}
-            </p>
+          <section className="surface space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold">基本信息</h2>
+              <span className="chip font-mono">v{doc.formatVersion}</span>
+            </div>
+            {doc.formatVersion !== TARGET_FORMAT_VERSION && (
+              <p className="rounded-lg border border-amber-400/25 bg-amber-400/5 px-2.5 py-1.5 text-xs text-amber-300">
+                组件目录使用 {TARGET_FORMAT_VERSION}，部分字段可能不兼容。
+              </p>
+            )}
             <TextureButton itemPath={filePath} />
-            <button
-              type="button"
-              className="action mb-2 w-full text-emerald-300"
-              onClick={onReferences}
-            >
-              引用关系 · {recipeCount} 份产出配方 · {uses} 处用途
-            </button>
-            <button
-              type="button"
-              className="action mb-4 w-full border border-ink/12"
-              onClick={() => setRecipeOpen(true)}
-            >
-              <Grid3X3 size={16} />
-              {recipeCount ? `${recipeCount} 份配方 · 新建` : "为此物品新建配方"}
-            </button>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                className="action ghost-outline min-h-8 px-2 text-xs text-emerald-300"
+                title={`引用关系 · ${recipeCount} 份产出配方 · ${uses} 处用途`}
+                onClick={onReferences}
+              >
+                引用 · {recipeCount}/{uses}
+              </button>
+              <button
+                type="button"
+                className="action ghost-outline min-h-8 px-2 text-xs"
+                onClick={() => setRecipeOpen(true)}
+              >
+                <Grid3X3 size={14} />
+                {recipeCount ? `${recipeCount} 配方 · 新建` : "新建配方"}
+              </button>
+            </div>
             {recipeOpen && (
               <RecipeEditor
                 output={doc.identifier}
@@ -200,9 +325,9 @@ export function ItemGuiEditor({
                 onSaved={() => setRecipeOpen(false)}
               />
             )}
-            <div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-3 lg:grid-cols-1">
-              <div>
-                <label className="mb-1.5 block text-sm text-zinc-300" htmlFor="meta-zh">
+            <div className="grid min-w-0 grid-cols-1 gap-2.5 md:grid-cols-3 lg:grid-cols-1">
+              <div className="grid gap-1">
+                <label className="text-xs font-medium text-zinc-400" htmlFor="meta-zh">
                   中文显示名
                 </label>
                 <input
@@ -215,8 +340,8 @@ export function ItemGuiEditor({
                 />
               </div>
 
-              <div>
-                <label className="mb-1.5 block text-sm text-zinc-300" htmlFor="meta-en">
+              <div className="grid gap-1">
+                <label className="text-xs font-medium text-zinc-400" htmlFor="meta-en">
                   英文显示名
                 </label>
                 <input
@@ -229,8 +354,8 @@ export function ItemGuiEditor({
                 />
               </div>
 
-              <div>
-                <label className="mb-1.5 block text-sm text-zinc-300" htmlFor="meta-cat">
+              <div className="grid gap-1">
+                <label className="text-xs font-medium text-zinc-400" htmlFor="meta-cat">
                   创造栏分类
                 </label>
                 <select
@@ -253,9 +378,9 @@ export function ItemGuiEditor({
         </div>
         <section className="surface">
           <ItemChoices />
-          <div className="mb-2 flex items-center gap-2">
+          <div className="mb-4 flex items-center gap-2">
             <h2 className="text-base font-semibold">物品组件</h2>
-            <span className="text-zinc-400">{attachedIds.length}</span>
+            <span className="chip">{attachedIds.length}</span>
             <button
               type="button"
               onClick={() => setPickerOpen(true)}
@@ -268,231 +393,428 @@ export function ItemGuiEditor({
           {attachedIds.length === 0 && (
             <p className="py-6 text-zinc-400">还没有组件，点击「添加组件」开始配置。</p>
           )}
-          {attachedIds.map((componentId) => {
-            const spec = getItemComponentSpec(componentId);
-            const rawValue = doc.components[componentId];
-            const pointer =
-              "/minecraft:item/components/" + componentId.replace(/~/g, "~0").replace(/\//g, "~1");
-            const feedback = componentIssues
-              .filter(
-                (issue) => issue.pointer === pointer || issue.pointer?.startsWith(pointer + "/"),
-              )
-              .map((issue, index) => (
-                <p
-                  key={index}
-                  className={
-                    "mb-2 rounded-lg border px-3 py-2 text-xs leading-relaxed [overflow-wrap:anywhere] " +
-                    (issue.severity === "error"
-                      ? "border-red-400/25 bg-red-400/5 text-red-300"
-                      : "border-amber-400/25 bg-amber-400/5 text-amber-300")
-                  }
+          <div className="space-y-3">
+            {attachedIds.map((componentId) => {
+              const spec = getItemComponentSpec(componentId);
+              const rawValue = doc.components[componentId];
+              const pointer =
+                "/minecraft:item/components/" + componentId.replace(/~/g, "~0").replace(/\//g, "~1");
+              const feedback = componentIssues
+                .filter(
+                  (issue) => issue.pointer === pointer || issue.pointer?.startsWith(pointer + "/"),
+                )
+                .map((issue, index) => (
+                  <p
+                    key={index}
+                    className={
+                      "rounded-lg border px-3 py-2 text-xs leading-relaxed [overflow-wrap:anywhere] " +
+                      (issue.severity === "error"
+                        ? "border-red-400/25 bg-red-400/5 text-red-300"
+                        : "border-amber-400/25 bg-amber-400/5 text-amber-300")
+                    }
+                  >
+                    <strong>{issue.severity === "error" ? "错误" : "提示"}</strong> · {issue.message}
+                  </p>
+                ));
+              const remove = (
+                <button
+                  type="button"
+                  onClick={() => setPendingRemoval(componentId)}
+                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-red-500/10 hover:text-red-300"
+                  aria-label={"移除" + (spec?.label ?? componentId)}
+                  title={"移除" + (spec?.label ?? componentId)}
                 >
-                  <strong>{issue.severity === "error" ? "错误" : "提示"}</strong> · {issue.message}
-                </p>
-              ));
-            const remove = (
-              <button
-                type="button"
-                onClick={() => setPendingRemoval(componentId)}
-                className="action px-2 text-zinc-400 hover:bg-red-500/10 hover:text-red-300"
-                aria-label={"移除" + (spec?.label ?? componentId)}
-              >
-                <Trash2 size={16} />
-              </button>
-            );
-            if (!spec)
-              return (
-                <div
-                  key={componentId}
-                  className="flex flex-wrap items-start gap-2 border-t border-ink/8 py-2"
-                >
-                  {!!feedback.length && <div className="w-full">{feedback}</div>}
-                  <details data-component={componentId} className="min-w-0 flex-1 py-2">
-                    <summary className="cursor-pointer break-all text-zinc-300">
-                      {componentId === "minecraft:icon"
-                        ? "物品图标"
-                        : componentId === "minecraft:display_name"
-                          ? "名称引用"
-                          : componentId}
-                    </summary>
-                    <code className="mt-2 block break-all text-xs text-zinc-400">
-                      {componentId}
-                    </code>
-                    <pre className="mt-2 overflow-auto rounded-lg bg-zinc-950 p-3 text-xs">
-                      {JSON.stringify(rawValue, null, 2)}
-                    </pre>
-                    <button
-                      type="button"
-                      className="action mt-2 text-emerald-300"
-                      onClick={onSwitchToCode}
+                  <Trash2 size={15} />
+                </button>
+              );
+
+              if (!spec) {
+                const isCollapsed = !!collapsed[componentId];
+                const unknownTitle =
+                  componentId === "minecraft:icon"
+                    ? "物品图标"
+                    : componentId === "minecraft:display_name"
+                      ? "名称引用"
+                      : componentId;
+                return (
+                  <div
+                    key={componentId}
+                    data-component={componentId}
+                    className="overflow-hidden rounded-xl border border-ink/9 bg-zinc-900"
+                  >
+                    <div
+                      className={`flex items-center gap-2 bg-ink/[0.025] px-3.5 py-2.5 ${
+                        isCollapsed ? "" : "border-b border-ink/7"
+                      }`}
                     >
-                      <Code2 size={16} />在 JSON 中编辑
-                    </button>
-                  </details>
-                  {remove}
+                      <button
+                        type="button"
+                        aria-expanded={!isCollapsed}
+                        onClick={() =>
+                          setCollapsed((prev) => ({ ...prev, [componentId]: !prev[componentId] }))
+                        }
+                        className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                      >
+                        <ChevronDown
+                          size={15}
+                          className={`shrink-0 text-zinc-400 transition-transform ${
+                            isCollapsed ? "-rotate-90" : ""
+                          }`}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-medium text-zinc-100">
+                            {unknownTitle}
+                          </span>
+                          {unknownTitle !== componentId && (
+                            <code className="block truncate font-mono text-[11px] text-zinc-400">
+                              {componentId}
+                            </code>
+                          )}
+                        </div>
+                      </button>
+                      {remove}
+                    </div>
+                    {!!feedback.length && <div className="space-y-2 px-3.5 pt-3">{feedback}</div>}
+                    {!isCollapsed && (
+                      <div className="space-y-2.5 p-3.5">
+                        <pre className="overflow-auto rounded-lg bg-zinc-950 p-3 text-xs">
+                          {JSON.stringify(rawValue, null, 2)}
+                        </pre>
+                        <button
+                          type="button"
+                          className="action ghost-outline min-h-8 text-xs text-emerald-300"
+                          onClick={onSwitchToCode}
+                        >
+                          <Code2 size={14} />在 JSON 中编辑
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              }
+
+              const infoVisible = !!openInfo[componentId];
+              const infoButton = (
+                <button
+                  type="button"
+                  aria-expanded={infoVisible}
+                  aria-label={"查看" + spec.label + "说明"}
+                  title="组件说明"
+                  onClick={() =>
+                    setOpenInfo((prev) => ({ ...prev, [componentId]: !prev[componentId] }))
+                  }
+                  className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors ${
+                    infoVisible
+                      ? "bg-emerald-500/12 text-emerald-300"
+                      : "text-zinc-400 hover:bg-ink/7 hover:text-zinc-100"
+                  }`}
+                >
+                  <Info size={15} />
+                </button>
+              );
+
+              const infoPanel = infoVisible && (
+                <div className="space-y-1 border-t border-ink/7 bg-ink/[0.025] px-3.5 py-2.5 text-xs leading-relaxed text-zinc-400">
+                  <p className="text-zinc-300">{spec.summary}</p>
+                  {spec.fields.map((field) => (
+                    <p key={field.key}>
+                      <span className="font-medium text-zinc-300">{field.label}</span> ·{" "}
+                      {field.description}
+                    </p>
+                  ))}
                 </div>
               );
 
-            return (
-              <div key={componentId} className="border-t border-ink/8 py-3">
-                <div className="flex items-center justify-between gap-2">
-                  <details data-component={componentId} className="min-w-0 flex-1">
-                    <summary className="cursor-pointer py-2 font-medium">{spec.label}</summary>
-                    <div className="space-y-1 pb-2 text-xs leading-relaxed text-zinc-400">
-                      <code className="break-all text-emerald-300">{spec.id}</code>
-                      <p>{spec.summary}</p>
+              const updateField = (field: ComponentFieldSpec, next: unknown) =>
+                setItemComponentValue(
+                  filePath,
+                  componentId,
+                  writeFieldValue(spec, rawValue, field, next),
+                );
+
+              const singleField = spec.fields.length === 1 ? spec.fields[0] : undefined;
+              const isInlineCard = Boolean(singleField && INLINE_CARD_TYPES.has(singleField.type));
+
+              if (isInlineCard && singleField) {
+                const val = readFieldValue(spec, rawValue, singleField);
+                const inputId = componentId + "-" + singleField.key;
+                return (
+                  <div
+                    key={componentId}
+                    data-component={componentId}
+                    className="overflow-hidden rounded-xl border border-ink/9 bg-zinc-900"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2.5 px-3.5 py-3">
+                      <div className="min-w-0 flex-1">
+                        <label
+                          htmlFor={inputId}
+                          className="block truncate text-sm font-medium text-zinc-100"
+                        >
+                          {spec.label}
+                        </label>
+                        <code className="block truncate font-mono text-[11px] text-zinc-400">
+                          {spec.id}
+                        </code>
+                      </div>
+                      <div
+                        className={`flex items-center gap-1.5 ${
+                          singleField.type === "enum"
+                            ? "w-full sm:w-auto sm:justify-end"
+                            : "shrink-0"
+                        }`}
+                      >
+                        {singleField.type === "boolean" && (
+                          <SwitchControl
+                            id={inputId}
+                            checked={Boolean(val)}
+                            onToggle={() => updateField(singleField, !val)}
+                          />
+                        )}
+                        {(singleField.type === "integer" || singleField.type === "number") && (
+                          <NumberControl
+                            id={inputId}
+                            field={singleField}
+                            value={val}
+                            className="w-28 sm:w-36"
+                            onChange={(num) => updateField(singleField, num)}
+                          />
+                        )}
+                        {singleField.type === "enum" && (
+                          <select
+                            id={inputId}
+                            className="control min-w-0 flex-1 sm:w-48 sm:flex-none"
+                            value={typeof val === "string" ? val : ""}
+                            onChange={(e) => updateField(singleField, e.target.value)}
+                          >
+                            {!singleField.options?.some((opt) => opt.value === val) && (
+                              <option disabled value={typeof val === "string" ? val : ""}>
+                                {typeof val === "string" && val ? val : "请选择"}
+                              </option>
+                            )}
+                            {singleField.options?.map((opt) => (
+                              <option key={opt.value} value={opt.value}>
+                                {opt.label}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                        <div className="flex shrink-0 items-center gap-0.5 pl-1">
+                          {infoButton}
+                          {remove}
+                        </div>
+                      </div>
+                    </div>
+                    {infoPanel}
+                    {!!feedback.length && (
+                      <div className="space-y-2 border-t border-ink/7 px-3.5 py-2.5">{feedback}</div>
+                    )}
+                  </div>
+                );
+              }
+
+              const isCollapsed = !!collapsed[componentId];
+              const fieldSpans = computeFieldSpans(spec.fields);
+
+              return (
+                <div
+                  key={componentId}
+                  data-component={componentId}
+                  className="overflow-hidden rounded-xl border border-ink/9 bg-zinc-900"
+                >
+                  <div
+                    className={`flex items-center gap-2 bg-ink/[0.025] px-3.5 py-2.5 ${
+                      isCollapsed && !infoVisible ? "" : "border-b border-ink/7"
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      aria-expanded={!isCollapsed}
+                      onClick={() =>
+                        setCollapsed((prev) => ({ ...prev, [componentId]: !prev[componentId] }))
+                      }
+                      className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                    >
+                      <ChevronDown
+                        size={15}
+                        className={`shrink-0 text-zinc-400 transition-transform ${
+                          isCollapsed ? "-rotate-90" : ""
+                        }`}
+                      />
+                      <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                        <span className="text-sm font-semibold text-zinc-100">{spec.label}</span>
+                        <code className="truncate font-mono text-[11px] text-zinc-400">
+                          {spec.id}
+                        </code>
+                      </div>
+                    </button>
+                    <div className="flex shrink-0 items-center gap-0.5">
+                      {infoButton}
+                      {remove}
+                    </div>
+                  </div>
+                  {infoVisible && (
+                    <div className="space-y-1 border-b border-ink/7 bg-emerald-500/[0.04] px-3.5 py-2.5 text-xs leading-relaxed text-zinc-400">
+                      <p className="text-zinc-300">{spec.summary}</p>
                       {spec.fields.map((field) => (
                         <p key={field.key}>
-                          {field.label} · {field.description}
+                          <span className="font-medium text-zinc-300">{field.label}</span> ·{" "}
+                          {field.description}
                         </p>
                       ))}
                     </div>
-                  </details>
-                  {remove}
-                </div>
-                {feedback}
-                <div className="space-y-3">
-                  {spec.fields.map((field) => {
-                    const val = readFieldValue(spec, rawValue, field);
-                    const inputId = componentId + "-" + field.key;
-                    if (!["integer", "number", "string", "enum", "boolean"].includes(field.type))
-                      return (
-                        <div key={field.key} className="grid gap-2">
-                          <span className="text-sm text-zinc-300">{field.label}</span>
-                          <ItemRules
-                            field={field}
-                            namespace={namespace}
-                            value={val}
-                            change={(next) =>
-                              setItemComponentValue(
-                                filePath,
-                                componentId,
-                                writeFieldValue(spec, rawValue, field, next),
-                              )
+                  )}
+                  {!!feedback.length && <div className="space-y-2 px-3.5 pt-3">{feedback}</div>}
+                  {!isCollapsed && (
+                    <div className="p-3.5">
+                      {singleField ? (
+                        (() => {
+                          const val = readFieldValue(spec, rawValue, singleField);
+                          const inputId = componentId + "-" + singleField.key;
+                          if (singleField.type === "icons") {
+                            return (
+                              <ItemRules
+                                field={singleField}
+                                namespace={namespace}
+                                value={val}
+                                change={(next) => updateField(singleField, next)}
+                              />
+                            );
+                          }
+                          if (singleField.type === "string") {
+                            return (
+                              <label
+                                htmlFor={inputId}
+                                className="grid gap-1.5 text-xs font-medium text-zinc-400"
+                              >
+                                {singleField.label}
+                                <input
+                                  id={inputId}
+                                  type="text"
+                                  placeholder={singleField.placeholder}
+                                  className="control w-full"
+                                  value={typeof val === "string" ? val : ""}
+                                  onChange={(e) => updateField(singleField, e.target.value)}
+                                />
+                              </label>
+                            );
+                          }
+                          return (
+                            <div className="grid gap-1.5">
+                              <span className="text-xs font-medium text-zinc-400">
+                                {singleField.label}
+                              </span>
+                              <ItemRules
+                                field={singleField}
+                                namespace={namespace}
+                                value={val}
+                                change={(next) => updateField(singleField, next)}
+                              />
+                            </div>
+                          );
+                        })()
+                      ) : (
+                        <div className="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">
+                          {spec.fields.map((field, index) => {
+                            const val = readFieldValue(spec, rawValue, field);
+                            const inputId = componentId + "-" + field.key;
+                            const spanClass = fieldSpans[index] === 2 ? "sm:col-span-2" : "";
+
+                            if (!SCALAR_TYPES.has(field.type)) {
+                              return (
+                                <div key={field.key} className={`grid min-w-0 gap-1.5 ${spanClass}`}>
+                                  <span className="text-xs font-medium text-zinc-400">
+                                    {field.label}
+                                  </span>
+                                  <ItemRules
+                                    field={field}
+                                    namespace={namespace}
+                                    value={val}
+                                    change={(next) => updateField(field, next)}
+                                  />
+                                </div>
+                              );
                             }
-                          />
+
+                            if (field.type === "boolean") {
+                              return (
+                                <div
+                                  key={field.key}
+                                  className={`flex min-h-9 items-center justify-between gap-3 self-end rounded-lg border border-ink/8 bg-zinc-950/45 px-3 py-1 ${spanClass}`}
+                                >
+                                  <label
+                                    htmlFor={inputId}
+                                    className="min-w-0 truncate text-sm text-zinc-300"
+                                  >
+                                    {field.label}
+                                  </label>
+                                  <SwitchControl
+                                    id={inputId}
+                                    checked={Boolean(val)}
+                                    onToggle={() => updateField(field, !val)}
+                                  />
+                                </div>
+                              );
+                            }
+
+                            return (
+                              <div key={field.key} className={`grid min-w-0 gap-1.5 ${spanClass}`}>
+                                <label
+                                  htmlFor={inputId}
+                                  className="truncate text-xs font-medium text-zinc-400"
+                                >
+                                  {field.label}
+                                </label>
+                                {(field.type === "integer" || field.type === "number") && (
+                                  <NumberControl
+                                    id={inputId}
+                                    field={field}
+                                    value={val}
+                                    onChange={(num) => updateField(field, num)}
+                                  />
+                                )}
+                                {field.type === "string" && (
+                                  <input
+                                    id={inputId}
+                                    type="text"
+                                    placeholder={field.placeholder}
+                                    className="control w-full"
+                                    value={typeof val === "string" ? val : ""}
+                                    onChange={(e) => updateField(field, e.target.value)}
+                                  />
+                                )}
+                                {field.type === "enum" && (
+                                  <select
+                                    id={inputId}
+                                    className="control w-full"
+                                    value={typeof val === "string" ? val : ""}
+                                    onChange={(e) => updateField(field, e.target.value)}
+                                  >
+                                    {!field.options?.some((opt) => opt.value === val) && (
+                                      <option disabled value={typeof val === "string" ? val : ""}>
+                                        {typeof val === "string" && val ? val : "请选择"}
+                                      </option>
+                                    )}
+                                    {field.options?.map((opt) => (
+                                      <option key={opt.value} value={opt.value}>
+                                        {opt.label}
+                                      </option>
+                                    ))}
+                                  </select>
+                                )}
+                              </div>
+                            );
+                          })}
                         </div>
-                      );
-                    return (
-                      <div
-                        key={field.key}
-                        className="flex flex-wrap items-center justify-between gap-2"
-                      >
-                        <label htmlFor={inputId} className="text-sm text-zinc-400">
-                          {field.label}
-                        </label>
-                        <div
-                          className={`flex min-w-0 items-center gap-1.5 ${field.type === "enum" || field.type === "string" ? "w-full sm:w-auto" : ""}`}
-                        >
-                          {field.type === "boolean" && (
-                            <button
-                              id={inputId}
-                              type="button"
-                              role="switch"
-                              aria-checked={Boolean(val)}
-                              onClick={() =>
-                                setItemComponentValue(
-                                  filePath,
-                                  componentId,
-                                  writeFieldValue(spec, rawValue, field, !val),
-                                )
-                              }
-                              className={`flex items-center gap-2 rounded-full border px-3 py-1 text-sm font-medium transition ${
-                                val
-                                  ? "border-emerald-500/50 bg-emerald-500/20 text-emerald-300"
-                                  : "border-ink/12 bg-zinc-950 text-zinc-400"
-                              }`}
-                            >
-                              <span
-                                className={`h-2 w-2 rounded-full ${
-                                  val ? "bg-emerald-400" : "bg-zinc-600"
-                                }`}
-                              />
-                              {val ? "已开启" : "已关闭"}
-                            </button>
-                          )}
-
-                          {(field.type === "integer" || field.type === "number") && (
-                            <>
-                              <input
-                                id={inputId}
-                                type="number"
-                                inputMode={field.type === "integer" ? "numeric" : "decimal"}
-                                onFocus={(e) => e.target.select()}
-                                min={field.min}
-                                max={field.max}
-                                step={field.step ?? (field.type === "integer" ? 1 : 0.1)}
-                                className="control w-24 text-right sm:w-32"
-                                value={typeof val === "number" ? val : ""}
-                                onChange={(e) => {
-                                  const num = e.target.valueAsNumber;
-                                  if (Number.isNaN(num)) return;
-                                  setItemComponentValue(
-                                    filePath,
-                                    componentId,
-                                    writeFieldValue(spec, rawValue, field, num),
-                                  );
-                                }}
-                              />
-                              {field.unit && (
-                                <span className="w-6 text-xs text-zinc-400">{field.unit}</span>
-                              )}
-                            </>
-                          )}
-
-                          {field.type === "string" && (
-                            <input
-                              id={inputId}
-                              type="text"
-                              placeholder={field.placeholder}
-                              className="control w-full sm:w-48"
-                              value={typeof val === "string" ? val : ""}
-                              onChange={(e) =>
-                                setItemComponentValue(
-                                  filePath,
-                                  componentId,
-                                  writeFieldValue(spec, rawValue, field, e.target.value),
-                                )
-                              }
-                            />
-                          )}
-
-                          {field.type === "enum" && (
-                            <select
-                              id={inputId}
-                              className="control w-full sm:w-48"
-                              value={typeof val === "string" ? val : ""}
-                              onChange={(e) =>
-                                setItemComponentValue(
-                                  filePath,
-                                  componentId,
-                                  writeFieldValue(spec, rawValue, field, e.target.value),
-                                )
-                              }
-                            >
-                              {!field.options?.some((opt) => opt.value === val) && (
-                                <option disabled value={typeof val === "string" ? val : ""}>
-                                  {typeof val === "string" && val ? val : "请选择"}
-                                </option>
-                              )}
-                              {field.options?.map((opt) => (
-                                <option key={opt.value} value={opt.value}>
-                                  {opt.label}
-                                </option>
-                              ))}
-                            </select>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
+                      )}
+                    </div>
+                  )}
                 </div>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
           <button
             type="button"
-            className="action primary mt-2 w-full md:hidden"
+            className="action primary mt-3 w-full md:hidden"
             onClick={() => setPickerOpen(true)}
           >
             <Plus size={17} />

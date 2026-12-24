@@ -1,5 +1,5 @@
-import { useMemo } from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { useMemo, useState } from "react";
+import { ChevronDown, ChevronRight, Plus, Trash2, X } from "lucide-react";
 import {
   VirtualFileSystem,
   hoverColors,
@@ -158,13 +158,17 @@ function BlockChoice({
   if (allowTag && typeof descriptor.tags === "string") {
     const tag = descriptor.tags.match(/^(?:q|query)\.any_tag\('([^']*)'\)$/);
     return (
-      <div className="flex gap-1">
-        <button type="button" className="action" onClick={() => set("minecraft:stone")}>
+      <div className="flex min-w-0 gap-1.5">
+        <button
+          type="button"
+          className="action ghost-outline px-2.5 text-xs"
+          onClick={() => set("minecraft:stone")}
+        >
           改用方块
         </button>
         <input
           aria-label={tag ? "方块标签" : "标签表达式"}
-          className="control flex-1"
+          className="control min-w-0 flex-1"
           value={tag ? tag[1] : descriptor.tags}
           onChange={(e) =>
             set({
@@ -177,7 +181,7 @@ function BlockChoice({
     );
   }
   return (
-    <div className="flex gap-1">
+    <div className="flex min-w-0 gap-1.5">
       {idInput(
         object(value) ? value.name : value,
         (name) => set(object(value) ? { ...value, name } : name),
@@ -187,7 +191,7 @@ function BlockChoice({
       {allowTag && (
         <button
           type="button"
-          className="action"
+          className="action ghost-outline px-2.5 text-xs"
           onClick={() => set({ tags: "q.any_tag('stone')" })}
         >
           改用标签
@@ -219,12 +223,17 @@ const causes = [
   "mace_smash",
 ];
 
-function itemChoice(value: unknown, change: (next: unknown) => void, label: string) {
+function itemChoice(
+  value: unknown,
+  change: (next: unknown) => void,
+  label: string,
+  clear?: () => void,
+) {
   const row = object(value) ? value : {};
   const tag = typeof row.tags === "string";
   const key = tag ? "tags" : "item" in row ? "item" : "name";
   return (
-    <div className="flex min-w-0 gap-1">
+    <div className="flex min-w-0 flex-1 gap-1.5">
       {tag ? (
         <input
           className="control min-w-0 flex-1"
@@ -242,18 +251,29 @@ function itemChoice(value: unknown, change: (next: unknown) => void, label: stri
       )}
       <button
         type="button"
-        className="action text-xs"
+        className="action ghost-outline px-2.5 text-xs"
         onClick={() =>
           change(tag ? "minecraft:iron_ingot" : { tags: "q.any_tag('minecraft:planks')" })
         }
       >
         {tag ? "改用物品" : "改用标签"}
       </button>
+      {clear && (
+        <button
+          type="button"
+          className="action ghost-outline px-2 text-zinc-400 hover:text-zinc-100"
+          aria-label="清除转化"
+          title="清除转化"
+          onClick={clear}
+        >
+          <X size={15} />
+        </button>
+      )}
     </div>
   );
 }
 
-function iconChoices(value: unknown, change: (v: unknown) => void) {
+function IconChoices({ value, change }: { value: unknown; change: (v: unknown) => void }) {
   const icon = object(value) ? value : {};
   const textures: Row = object(icon.textures)
     ? icon.textures
@@ -263,27 +283,62 @@ function iconChoices(value: unknown, change: (v: unknown) => void) {
     bundle_open_front: "收纳袋展开正面",
     bundle_open_back: "收纳袋展开背面",
   };
+  const extraSlots = Array.from(
+    new Set([...Object.keys(labels), ...Object.keys(textures)]),
+  ).filter((slot) => slot !== "default");
+  const hasExtraValue = extraSlots.some((slot) => Boolean(textures[slot]));
+  const [showExtra, setShowExtra] = useState(false);
+  const expanded = showExtra || hasExtraValue;
+
+  const updateSlot = (slot: string, nextValue: string) => {
+    const updated = { ...textures, [slot]: nextValue };
+    if (!nextValue && slot !== "default") delete updated[slot];
+    if (typeof value === "string" && slot === "default") return change(nextValue);
+    const result: Row = { ...icon, textures: updated };
+    delete result.texture;
+    change(result);
+  };
+
   return (
-    <div className="grid gap-2">
-      {Array.from(new Set([...Object.keys(labels), ...Object.keys(textures)])).map((slot) => (
-        <label className="grid gap-1 text-xs text-zinc-400" key={slot}>
-          {labels[slot] ?? slot}
-          <input
-            className="control"
-            placeholder={slot === "default" ? "图标键名" : "可选"}
-            list="item-icons"
-            value={String(textures[slot] ?? "")}
-            onChange={(e) => {
-              const updated = { ...textures, [slot]: e.target.value };
-              if (!e.target.value && slot !== "default") delete updated[slot];
-              if (typeof value === "string" && slot === "default") return change(e.target.value);
-              const result: Row = { ...icon, textures: updated };
-              delete result.texture;
-              change(result);
-            }}
-          />
-        </label>
-      ))}
+    <div className="grid gap-2.5">
+      <label className="grid gap-1.5 text-xs font-medium text-zinc-400">
+        {labels.default}
+        <input
+          className="control w-full"
+          placeholder="图标键名，例如 myteam_item"
+          list="item-icons"
+          value={String(textures.default ?? "")}
+          onChange={(e) => updateSlot("default", e.target.value)}
+        />
+      </label>
+      <div className="grid gap-2">
+        <button
+          type="button"
+          className="inline-flex w-fit items-center gap-1 text-xs text-zinc-400 transition-colors hover:text-zinc-200 disabled:cursor-default disabled:hover:text-zinc-400"
+          aria-expanded={expanded}
+          disabled={hasExtraValue}
+          onClick={() => setShowExtra((prev) => !prev)}
+        >
+          {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+          收纳袋展开图标（可选）
+        </button>
+        {expanded && (
+          <div className="grid gap-2.5 sm:grid-cols-2">
+            {extraSlots.map((slot) => (
+              <label className="grid gap-1.5 text-xs font-medium text-zinc-400" key={slot}>
+                {labels[slot] ?? slot}
+                <input
+                  className="control w-full"
+                  placeholder="可选"
+                  list="item-icons"
+                  value={String(textures[slot] ?? "")}
+                  onChange={(e) => updateSlot(slot, e.target.value)}
+                />
+              </label>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -304,38 +359,46 @@ function numericGroup(field: ComponentFieldSpec, value: unknown, change: (v: unk
     min: "最小值",
     max: "最大值",
   };
+  if (value === undefined) {
+    return (
+      <button
+        type="button"
+        className="action ghost-outline w-full justify-center text-xs"
+        onClick={() => change(defaults)}
+      >
+        <Plus size={14} />
+        设置{field.label}
+      </button>
+    );
+  }
   return (
-    <div className="grid gap-2 rounded-lg bg-ink/[0.035] p-2 text-xs">
-      {value === undefined ? (
-        <button type="button" className="action" onClick={() => change(defaults)}>
-          ＋ 设置{field.label}
+    <div className="grid gap-2.5 rounded-lg border border-ink/8 bg-zinc-950/45 p-2.5 text-xs">
+      <div className={`grid gap-2 ${conditions ? "grid-cols-1 sm:grid-cols-3" : "grid-cols-2"}`}>
+        {Object.entries(defaults).map(([key, def]) => (
+          <label key={key} className="grid min-w-0 gap-1 text-zinc-400">
+            <span className="truncate">{labels[key]}</span>
+            <input
+              className="control w-full tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+              type="number"
+              step={chance || key === "max_duration" ? 1 : "any"}
+              min={key === "max_duration" ? -1 : 0}
+              max={chance ? 100 : key === "max_duration" ? 32767 : undefined}
+              value={String(row[key] ?? def)}
+              onFocus={(e) => e.target.select()}
+              onChange={(e) => change({ ...row, [key]: Number(e.target.value) })}
+            />
+          </label>
+        ))}
+      </div>
+      <div className="flex justify-end">
+        <button
+          type="button"
+          className="text-xs text-zinc-400 transition-colors hover:text-zinc-200"
+          onClick={() => change(undefined)}
+        >
+          {conditions ? "关闭此效果" : "恢复默认范围"}
         </button>
-      ) : (
-        <>
-          {Object.entries(defaults).map(([key, def]) => (
-            <label key={key} className="flex items-center justify-between gap-2">
-              {labels[key]}
-              <input
-                className="control w-28"
-                type="number"
-                step={chance || key === "max_duration" ? 1 : "any"}
-                min={key === "max_duration" ? -1 : 0}
-                max={chance ? 100 : key === "max_duration" ? 32767 : undefined}
-                value={String(row[key] ?? def)}
-                onFocus={(e) => e.target.select()}
-                onChange={(e) => change({ ...row, [key]: Number(e.target.value) })}
-              />
-            </label>
-          ))}
-          <button
-            type="button"
-            className="action justify-start text-xs"
-            onClick={() => change(undefined)}
-          >
-            {conditions ? "关闭此效果" : "恢复默认范围"}
-          </button>
-        </>
-      )}
+      </div>
     </div>
   );
 }
@@ -372,7 +435,7 @@ export function ItemRules({
   namespace,
 }: { field: ComponentFieldSpec; value: unknown; change: (v: unknown) => void; namespace: string }) {
   const key = field.key;
-  if (field.type === "icons") return iconChoices(value, change);
+  if (field.type === "icons") return <IconChoices value={value} change={change} />;
   if (field.type === "color") return dyeColor(value, change);
   if (field.type === "range" || field.type === "conditions")
     return numericGroup(field, value, change);
@@ -380,11 +443,11 @@ export function ItemRules({
     return (
       <div className="flex items-center gap-2">
         <span
-          className="size-6 rounded border border-ink/20"
+          className="size-7 shrink-0 rounded-md border border-ink/20"
           style={{ backgroundColor: hoverColors[String(value)] }}
         />
         <input
-          className="control flex-1"
+          className="control min-w-0 flex-1"
           aria-label={field.label}
           list="item-text-colors"
           value={String(value ?? "")}
@@ -393,25 +456,17 @@ export function ItemRules({
       </div>
     );
   if (field.type === "item")
-    return (
-      <div className="grid gap-1">
-        {itemChoice(value, change, field.label)}
-        {value !== undefined && (
-          <button
-            type="button"
-            className="action justify-start text-xs"
-            onClick={() => change(undefined)}
-          >
-            清除转化
-          </button>
-        )}
-      </div>
+    return itemChoice(
+      value,
+      change,
+      field.label,
+      value !== undefined ? () => change(undefined) : undefined,
     );
   if (field.type === "interaction")
     return (
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <select
-          className="control"
+          className="control sm:w-36"
           aria-label="显示方式"
           value={typeof value === "string" ? "text" : String(value)}
           onChange={(e) => change(e.target.value === "text" ? "使用" : e.target.value === "true")}
@@ -423,7 +478,7 @@ export function ItemRules({
         {typeof value === "string" && (
           <input
             aria-label="按钮文字"
-            className="control flex-1"
+            className="control min-w-0 flex-1"
             value={value}
             onChange={(e) => change(e.target.value)}
           />
@@ -441,11 +496,17 @@ export function ItemRules({
         const row = object(entry) ? entry : {};
         const replace = (v: unknown) => change(rows.map((old, i) => (i === index ? v : old)));
         const patch = (v: Row) => replace({ ...row, ...v });
-        const amount = (prop: string, label: string) => (
-          <label className="flex items-center justify-between gap-2 text-xs">
-            {label}
+        const amount = (prop: string, label: string, stacked = false) => (
+          <label
+            className={
+              stacked
+                ? "grid min-w-0 gap-1 text-xs text-zinc-400"
+                : "flex items-center justify-between gap-2 text-xs text-zinc-400"
+            }
+          >
+            <span>{label}</span>
             <input
-              className="control w-32"
+              className={`control tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none ${stacked ? "w-full" : "w-28"}`}
               type={typeof row[prop] === "string" ? "text" : "number"}
               min={0}
               step="any"
@@ -462,17 +523,23 @@ export function ItemRules({
         );
         const items = Array.isArray(row.items) ? row.items : [row.items];
         return (
-          <div key={index} className="flex min-w-0 items-start gap-1 rounded-lg bg-ink/[0.035] p-2">
+          <div
+            key={index}
+            className="flex min-w-0 items-start gap-2 rounded-lg border border-ink/8 bg-zinc-950/45 p-2.5"
+          >
             <div className="grid min-w-0 flex-1 gap-2">
               {key === "destroy_speeds" ? (
-                <>
-                  <BlockChoice value={row.block} set={(block) => patch({ block })} allowTag />
-                  {amount("speed", "挖掘速度")}
-                </>
+                <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_7.5rem] sm:items-end">
+                  <div className="grid min-w-0 gap-1 text-xs text-zinc-400">
+                    <span>方块或标签</span>
+                    <BlockChoice value={row.block} set={(block) => patch({ block })} allowTag />
+                  </div>
+                  {amount("speed", "挖掘速度", true)}
+                </div>
               ) : key === "repair_items" ? (
                 <>
                   {items.map((item, i) => (
-                    <div className="flex gap-1" key={i}>
+                    <div className="flex min-w-0 gap-1.5" key={i}>
                       {itemChoice(
                         item,
                         (id) => patch({ items: items.map((old, j) => (i === j ? id : old)) }),
@@ -481,7 +548,7 @@ export function ItemRules({
                       {items.length > 1 && (
                         <button
                           type="button"
-                          className="action"
+                          className="action ghost-outline px-2 text-xs text-zinc-400 hover:text-red-300"
                           onClick={() => patch({ items: items.filter((_, j) => i !== j) })}
                         >
                           移除
@@ -489,30 +556,34 @@ export function ItemRules({
                       )}
                     </div>
                   ))}
-                  <button
-                    type="button"
-                    className="action justify-start text-xs"
-                    onClick={() => patch({ items: [...items, "minecraft:diamond"] })}
-                  >
-                    ＋ 同组材料
-                  </button>
-                  {amount("repair_amount", "恢复耐久")}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                    <button
+                      type="button"
+                      className="action ghost-outline min-h-8 px-2.5 text-xs"
+                      onClick={() => patch({ items: [...items, "minecraft:diamond"] })}
+                    >
+                      <Plus size={13} />
+                      同组材料
+                    </button>
+                    {amount("repair_amount", "恢复耐久")}
+                  </div>
                 </>
               ) : key === "ammunition" ? (
                 <>
                   {itemChoice(row.item, (item) => patch({ item }), "弹药 ID")}
-                  <div className="flex flex-wrap gap-3 text-xs">
+                  <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-zinc-300">
                     {Object.entries({
                       search_inventory: "搜索背包",
                       use_offhand: "使用副手",
                       use_in_creative: "创造模式可用",
                     }).map(([prop, name]) => (
-                      <label key={prop}>
+                      <label key={prop} className="inline-flex items-center gap-1.5">
                         <input
                           type="checkbox"
+                          className="accent-emerald-500"
                           checked={!!row[prop]}
                           onChange={(e) => patch({ [prop]: e.target.checked })}
-                        />{" "}
+                        />
                         {name}
                       </label>
                     ))}
@@ -522,19 +593,19 @@ export function ItemRules({
                 itemChoice(entry, replace, field.label)
               ) : key === "absorbable_causes" ? (
                 <input
-                  className="control"
+                  className="control w-full"
                   list="damage-causes"
                   aria-label="伤害来源"
                   value={String(entry)}
                   onChange={(e) => replace(e.target.value)}
                 />
               ) : key === "durability_thresholds" ? (
-                <>
-                  {amount("durability", "剩余耐久不超过")}
-                  <label className="grid gap-1 text-xs">
+                <div className="grid gap-2 sm:grid-cols-3">
+                  {amount("durability", "剩余耐久不超过", true)}
+                  <label className="grid min-w-0 gap-1 text-xs text-zinc-400">
                     粒子效果
                     <select
-                      className="control"
+                      className="control w-full"
                       value={String(row.particle_type ?? "none")}
                       onChange={(e) => patch({ particle_type: e.target.value })}
                     >
@@ -545,20 +616,20 @@ export function ItemRules({
                       ))}
                     </select>
                   </label>
-                  <label className="grid gap-1 text-xs">
+                  <label className="grid min-w-0 gap-1 text-xs text-zinc-400">
                     音效事件
                     <input
-                      className="control"
+                      className="control w-full"
                       placeholder="可选"
                       value={String(row.sound_event ?? "")}
                       onChange={(e) => patch({ sound_event: e.target.value || undefined })}
                     />
                   </label>
-                </>
+                </div>
               ) : key === "tags" ? (
                 <input
                   aria-label="标签"
-                  className="control"
+                  className="control w-full"
                   value={String(entry)}
                   onChange={(e) => replace(e.target.value)}
                 />
@@ -569,7 +640,7 @@ export function ItemRules({
             <button
               type="button"
               aria-label={"删除" + field.label + (index + 1)}
-              className="action px-2 hover:text-red-300"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-red-500/10 hover:text-red-300"
               onClick={() => change(rows.filter((_, i) => i !== index))}
             >
               <Trash2 size={15} />
@@ -577,8 +648,8 @@ export function ItemRules({
           </div>
         );
       })}
-      <button type="button" className="action ghost-outline" onClick={add}>
-        <Plus size={15} />
+      <button type="button" className="action ghost-outline w-full justify-center text-xs" onClick={add}>
+        <Plus size={14} />
         添加{field.label}
       </button>
     </div>

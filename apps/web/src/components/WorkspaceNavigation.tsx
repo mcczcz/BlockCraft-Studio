@@ -9,7 +9,8 @@ import {
   Shapes,
   Sparkles,
 } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
+import { useProjectStore } from "../store/projectStore.js";
 import {
   type Navigate,
   type WorkspaceId,
@@ -24,65 +25,87 @@ interface NavigationProps {
 }
 
 export function Sidebar({ active, navigate, focused }: NavigationProps & { focused: boolean }) {
+  const paths = useProjectStore((s) => s.paths);
   const [collapsed, setCollapsed] = useState(false);
   const [expandedInEditor, setExpandedInEditor] = useState(false);
   const compact = focused ? !expandedInEditor : collapsed;
   const toggleLabel = compact ? "展开导航" : "折叠导航";
+  const counts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const group of moduleGroups) {
+      for (const entry of group.entries) {
+        if (entry.id === "references") continue;
+        map.set(entry.id, entry.id === "files" ? paths.length : paths.filter(entry.matches).length);
+      }
+    }
+    return map;
+  }, [paths]);
   const toggle = (
     <button
       type="button"
       title={toggleLabel}
       aria-label={toggleLabel}
       aria-expanded={!compact}
-      className="action px-2 text-zinc-400"
+      className="action min-h-8 px-2 text-zinc-400"
       onClick={() =>
         focused ? setExpandedInEditor(!expandedInEditor) : setCollapsed(!collapsed)
       }
     >
-      {compact ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
+      {compact ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
     </button>
   );
   return (
     <nav
       aria-label="工作台导航"
-      className={`studio-sidebar ${compact ? "w-16" : "w-44 lg:w-52"}`}
+      className={`studio-sidebar ${compact ? "w-14 items-center" : "w-48 lg:w-52"}`}
     >
-      <div className="flex items-center gap-1">
+      <div className={`flex items-center gap-1 ${compact ? "w-full flex-col" : ""}`}>
         <button
           type="button"
           title="项目概览"
           aria-label="项目概览"
           aria-pressed={!active}
-          className={`action nav-item h-10 flex-1 gap-2.5 ${compact ? "" : "justify-start"}`}
+          className={`action nav-item min-h-8.5 gap-2 text-[13px] ${compact ? "w-full px-0" : "flex-1 justify-start"}`}
           onClick={() => navigate("overview")}
         >
-          <LayoutDashboard size={18} />
+          <LayoutDashboard size={17} />
           {!compact && "项目概览"}
         </button>
-        {!compact && toggle}
+        {toggle}
       </div>
-      {compact && toggle}
       {moduleGroups.map((group) => (
-        <div key={group.id} className="mt-4 space-y-0.5 border-t border-ink/7 pt-3">
+        <div
+          key={group.id}
+          className={`mt-2.5 space-y-0.5 border-t border-ink/7 pt-2.5 ${compact ? "w-full" : ""}`}
+        >
           {!compact && (
-            <h2 className="mb-1.5 px-3 text-xs font-medium text-zinc-400">
+            <h2 className="mb-1 px-2.5 text-[11px] font-medium tracking-wide text-zinc-400">
               {group.label}
             </h2>
           )}
-          {group.entries.map(({ id, icon: Icon, label }) => (
-            <button
-              key={id}
-              type="button"
-              title={label}
-              aria-label={label}
-              aria-pressed={active?.id === id}
-              className={`action nav-item h-10 w-full gap-2.5 ${compact ? "" : "justify-start"}`}
-              onClick={() => navigate(id)}
-            >
-              <Icon size={18} />
-              {!compact && label}
-            </button>
-          ))}
+          {group.entries.map(({ id, icon: Icon, label }) => {
+            const count = counts.get(id);
+            const title = count ? `${label} (${count})` : label;
+            return (
+              <button
+                key={id}
+                type="button"
+                title={title}
+                aria-label={label}
+                aria-pressed={active?.id === id}
+                className={`action nav-item min-h-8.5 w-full gap-2 text-[13px] ${compact ? "px-0" : "justify-start"}`}
+                onClick={() => navigate(id)}
+              >
+                <Icon size={16} className="shrink-0" />
+                {!compact && <span className="min-w-0 flex-1 truncate text-left">{label}</span>}
+                {!compact && typeof count === "number" && count > 0 && (
+                  <span className="shrink-0 text-[11px] font-normal tabular-nums text-zinc-400">
+                    {count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
         </div>
       ))}
     </nav>

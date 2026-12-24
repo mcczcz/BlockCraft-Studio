@@ -115,33 +115,21 @@
     background: var(--studio-bg);
   }
   .studio-header {
-    @apply flex shrink-0 items-center gap-1 border-b border-ink/8 bg-zinc-900 px-2 py-1.5 md:gap-3 md:px-4 md:py-2;
+    @apply flex shrink-0 items-center gap-1 border-b border-ink/8 bg-zinc-900 px-2 py-1.5 md:gap-2 md:px-3.5;
   }
   .studio-sidebar {
-    @apply hidden h-full shrink-0 flex-col overflow-y-auto border-r border-ink/8 bg-zinc-900 px-2 py-4 md:flex;
-  }
-  .project-cover {
-    background: radial-gradient(ellipse at 87% 65%, #277b67 0%, transparent 48%),
-      linear-gradient(115deg, #102e2b, #184d41);
-  }
-  .project-cover::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    background: radial-gradient(#bafbe532 1px, transparent 1px) 0 0 / 16px 16px;
-    mask-image: linear-gradient(100deg, transparent 25%, black);
+    @apply hidden h-full shrink-0 flex-col overflow-y-auto border-r border-ink/8 bg-zinc-900 px-2 py-2.5 md:flex;
   }
 
   /* ── 按钮 ── */
   .action {
-    @apply relative inline-flex min-h-10 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3 text-sm font-medium text-zinc-300 transition-colors duration-150 hover:bg-ink/7 hover:text-ink disabled:opacity-45;
+    @apply relative inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-sm font-medium text-zinc-300 transition-colors duration-150 hover:bg-ink/7 hover:text-ink disabled:opacity-45;
   }
   .action[aria-pressed="true"] {
     @apply bg-emerald-400/12 text-emerald-300;
   }
   .primary {
-    @apply bg-emerald-700 px-4 text-white hover:bg-emerald-800 hover:text-white disabled:opacity-50;
+    @apply bg-emerald-700 px-3.5 text-white hover:bg-emerald-800 hover:text-white disabled:opacity-50;
   }
   [data-theme="dark"] .primary {
     @apply bg-emerald-400 text-[#062b20] hover:bg-emerald-300 hover:text-[#062b20];
@@ -155,19 +143,19 @@
 
   /* ── 表单 ── */
   .control {
-    @apply min-h-10 min-w-0 rounded-lg border border-ink/10 bg-zinc-950/70 px-3 py-2 text-sm text-zinc-100 transition-colors placeholder:text-zinc-500 hover:border-ink/18 focus:border-emerald-500;
+    @apply min-h-9 min-w-0 rounded-lg border border-ink/10 bg-zinc-950/70 px-3 py-1.5 text-sm text-zinc-100 transition-colors placeholder:text-zinc-500 hover:border-ink/18 focus:border-emerald-500;
     box-shadow: inset 0 1px 2px var(--studio-inset);
   }
 
   /* ── 卡片与容器 ── */
   .surface {
-    @apply min-w-0 rounded-xl border border-ink/9 bg-zinc-900 p-4 sm:p-5;
+    @apply min-w-0 rounded-xl border border-ink/9 bg-zinc-900 p-4;
   }
   .surface-interactive {
     @apply transition-colors duration-150 hover:border-emerald-400/45 hover:bg-zinc-800/70;
   }
   .page {
-    @apply mx-auto w-full max-w-6xl px-4 py-5 sm:px-7 sm:py-8 lg:px-10;
+    @apply mx-auto w-full max-w-7xl px-4 py-4 sm:px-6 sm:py-5 lg:px-8;
   }
   .chip {
     @apply inline-flex items-center gap-1 rounded-full border border-ink/10 bg-ink/[0.04] px-2 py-0.5 text-[11px] text-zinc-400;
@@ -176,7 +164,7 @@
   /* ── 物品图 ── */
   .item-art {
     --tint: #8498af;
-    @apply relative grid h-28 w-full place-items-center overflow-hidden sm:h-36;
+    @apply relative grid h-24 w-full place-items-center overflow-hidden sm:h-28;
     background-color: color-mix(in srgb, var(--tint) 9%, var(--color-zinc-900));
     background-image: radial-gradient(
       color-mix(in srgb, var(--tint) 22%, transparent) 1px,

@@ -1,5 +1,5 @@
 import { ArrowLeft, ArrowRight, Command, FileCode2, Search, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { type MutableRefObject, useEffect, useRef, useState } from "react";
 import { flushProject, useProjectStore } from "../store/projectStore.js";
 import { modules, type Navigate } from "../workspace.js";
 import { FileDialog } from "./FileDialog.js";
@@ -22,7 +22,12 @@ const tool = "action min-h-8 rounded-md px-2 text-xs text-zinc-400";
 export function EditorTabsBar({
   controller,
   navigate,
-}: { controller: TabController; navigate: Navigate }) {
+  openPickerRef,
+}: {
+  controller: TabController;
+  navigate: Navigate;
+  openPickerRef?: MutableRefObject<((kind: "files" | "commands" | "search") => void) | null>;
+}) {
   const { tabs, current, open, close, travel, session } = controller;
   const snapshot = useProjectStore((s) => s.snapshot);
   const selectFile = useProjectStore((s) => s.selectFile);
@@ -52,6 +57,9 @@ export function EditorTabsBar({
     setIndex(0);
     setQuery(text);
     setPicker(kind);
+  }
+  if (openPickerRef) {
+    openPickerRef.current = (kind) => show(kind);
   }
   function locate(path: string, range?: { start: number; end: number }) {
     setPicker(null);
@@ -178,116 +186,117 @@ export function EditorTabsBar({
   }
   return (
     <>
-      <div className="flex min-w-0 shrink-0 items-center border-b border-ink/8 bg-zinc-900/60 px-1">
-        <button
-          type="button"
-          title="后退 (Alt+←)"
-          aria-label="上一个编辑位置"
-          className={tool}
-          disabled={!controller.back}
-          onClick={() => travel(-1)}
-        >
-          <ArrowLeft size={15} />
-        </button>
-        <button
-          type="button"
-          title="前进 (Alt+→)"
-          aria-label="下一个编辑位置"
-          className={tool}
-          disabled={!controller.forward}
-          onClick={() => travel(1)}
-        >
-          <ArrowRight size={15} />
-        </button>
-        <nav aria-label="打开的文件" className="mx-1 flex min-w-0 flex-1 overflow-x-auto">
-          {tabs.map((tab) => {
-            const path = tab.path;
-            const name = baseName(path);
-            const selected = path === current;
-            const module = modules.find((m) => m.id === tab.id);
-            const Icon = tab.section === "code" || !module ? FileCode2 : module.icon;
-            const error = validation.issues.some((i) => i.path === path && i.severity === "error");
-            return (
-              <div
-                key={path}
-                ref={selected ? active : undefined}
-                draggable
-                onDragStart={(e) => {
-                  dragging.current = path;
-                  e.dataTransfer.effectAllowed = "move";
-                }}
-                onDragOver={(e) => {
-                  if (dragging.current) e.preventDefault();
-                }}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  controller.move(dragging.current, path);
-                }}
-                onDragEnd={() => {
-                  dragging.current = "";
-                }}
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  setMenu(path);
-                }}
-                onMouseDown={(e) => {
-                  if (e.button === 1) e.preventDefault();
-                }}
-                onAuxClick={(e) => {
-                  if (e.button === 1) close([path]);
-                }}
-                className={
-                  "flex shrink-0 items-center border-r border-ink/8 " +
-                  (selected
-                    ? "bg-emerald-400/10 text-emerald-300 shadow-[inset_0_2px_var(--color-emerald-400)]"
-                    : "text-zinc-400 hover:bg-ink/5")
-                }
-              >
-                <button
-                  type="button"
-                  title={path}
-                  aria-current={selected ? "page" : undefined}
-                  className="flex h-9 items-center gap-2 pl-3 pr-1 text-xs"
-                  onClick={() => controller.activate(tab)}
+      {tabs.length > 0 && (
+        <div className="flex min-w-0 shrink-0 items-center border-b border-ink/8 bg-zinc-900/60 px-1">
+          <button
+            type="button"
+            title="后退 (Alt+←)"
+            aria-label="上一个编辑位置"
+            className={tool}
+            disabled={!controller.back}
+            onClick={() => travel(-1)}
+          >
+            <ArrowLeft size={15} />
+          </button>
+          <button
+            type="button"
+            title="前进 (Alt+→)"
+            aria-label="下一个编辑位置"
+            className={tool}
+            disabled={!controller.forward}
+            onClick={() => travel(1)}
+          >
+            <ArrowRight size={15} />
+          </button>
+          <nav aria-label="打开的文件" className="mx-1 flex min-w-0 flex-1 overflow-x-auto">
+            {tabs.map((tab) => {
+              const path = tab.path;
+              const name = baseName(path);
+              const selected = path === current;
+              const module = modules.find((m) => m.id === tab.id);
+              const Icon = tab.section === "code" || !module ? FileCode2 : module.icon;
+              const error = validation.issues.some((i) => i.path === path && i.severity === "error");
+              return (
+                <div
+                  key={path}
+                  ref={selected ? active : undefined}
+                  draggable
+                  onDragStart={(e) => {
+                    dragging.current = path;
+                    e.dataTransfer.effectAllowed = "move";
+                  }}
+                  onDragOver={(e) => {
+                    if (dragging.current) e.preventDefault();
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    controller.move(dragging.current, path);
+                  }}
+                  onDragEnd={() => {
+                    dragging.current = "";
+                  }}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    setMenu(path);
+                  }}
+                  onMouseDown={(e) => {
+                    if (e.button === 1) e.preventDefault();
+                  }}
+                  onAuxClick={(e) => {
+                    if (e.button === 1) close([path]);
+                  }}
+                  className={
+                    "flex shrink-0 items-center border-r border-ink/8 " +
+                    (selected
+                      ? "bg-emerald-400/10 text-emerald-300 shadow-[inset_0_2px_var(--color-emerald-400)]"
+                      : "text-zinc-400 hover:bg-ink/5")
+                  }
                 >
-                  <Icon size={14} />
-                  <span className={"max-w-36 truncate " + (error ? "text-red-300" : "")}>
-                    {name}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  aria-label={"关闭 " + path}
-                  title="关闭标签"
-                  className="mx-1 grid size-6 place-items-center rounded hover:bg-ink/10"
-                  onClick={() => close([path])}
-                >
-                  <X size={13} />
-                </button>
-              </div>
-            );
-          })}
-        </nav>
-        <button
-          type="button"
-          className={tool}
-          title="快速打开文件 (Ctrl+P)"
-          aria-label="快速打开文件"
-          onClick={() => show("files")}
-        >
-          <Search size={15} />
-          {!tabs.length && <span className="hidden sm:inline">快速打开</span>}
-        </button>
-        <button
-          type="button"
-          className={tool}
-          title="命令面板 (Ctrl+Shift+P)"
-          aria-label="命令面板"
-          onClick={() => show("commands")}
-        >
-          <Command size={15} />
-        </button>
-      </div>
+                  <button
+                    type="button"
+                    title={path}
+                    aria-current={selected ? "page" : undefined}
+                    className="flex h-8.5 items-center gap-1.5 pl-3 pr-1 text-xs"
+                    onClick={() => controller.activate(tab)}
+                  >
+                    <Icon size={14} />
+                    <span className={"max-w-36 truncate " + (error ? "text-red-300" : "")}>
+                      {name}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={"关闭 " + path}
+                    title="关闭标签"
+                    className="mx-1 grid size-6 place-items-center rounded hover:bg-ink/10"
+                    onClick={() => close([path])}
+                  >
+                    <X size={13} />
+                  </button>
+                </div>
+              );
+            })}
+          </nav>
+          <button
+            type="button"
+            className={tool}
+            title="快速打开文件 (Ctrl+P)"
+            aria-label="快速打开文件"
+            onClick={() => show("files")}
+          >
+            <Search size={15} />
+          </button>
+          <button
+            type="button"
+            className={tool}
+            title="命令面板 (Ctrl+Shift+P)"
+            aria-label="命令面板"
+            onClick={() => show("commands")}
+          >
+            <Command size={15} />
+          </button>
+        </div>
+      )}
       {menu && menuIndex >= 0 && (
         <Panel title="标签操作" layout="confirm" onClose={() => setMenu(null)}>
           <div className="grid gap-1 p-3">

@@ -86,18 +86,22 @@ export function ItemPreview({ item }: { item: RegisteredItemSummary }) {
     </span>
   );
   return (
-    <section className="surface space-y-3">
+    <section className="surface space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-1">
-        <h2 className="font-semibold">实时预览</h2>
-        <div>
+        <h2 className="text-sm font-semibold">实时预览</h2>
+        <div className="flex items-center gap-0.5">
           <button
             type="button"
-            className="action px-2 text-xs"
+            className="action min-h-7 px-2 text-xs text-zinc-400"
             onClick={() => setEnglish(!english)}
           >
             {english ? "EN" : "中文"}
           </button>
-          <button type="button" className="action px-2 text-xs" onClick={() => setLight(!light)}>
+          <button
+            type="button"
+            className="action min-h-7 px-2 text-xs text-zinc-400"
+            onClick={() => setLight(!light)}
+          >
             {light ? "浅背景" : "深背景"}
           </button>
         </div>
@@ -107,7 +111,7 @@ export function ItemPreview({ item }: { item: RegisteredItemSummary }) {
           <button
             key={m}
             type="button"
-            className="action min-h-8 flex-1 px-1 text-xs"
+            className="action min-h-7.5 flex-1 px-1 text-xs"
             aria-pressed={m === mode}
             onClick={() => setMode(m)}
           >
@@ -115,8 +119,8 @@ export function ItemPreview({ item }: { item: RegisteredItemSummary }) {
           </button>
         ))}
       </div>
-      <div className={"space-y-3 rounded-lg p-3 " + (light ? "bg-[#aecbd3]" : "bg-[#202330]")}>
-        <div className="flex min-h-16 items-center justify-center">
+      <div className={"space-y-2.5 rounded-lg p-2.5 " + (light ? "bg-[#aecbd3]" : "bg-[#202330]")}>
+        <div className="flex min-h-14 items-center justify-center">
           {hand ? (
             <div className="relative pb-3">
               <div className="absolute -bottom-1 left-0 h-10 w-14 -rotate-12 border-b-8 border-[#985632] bg-[#cc8959]" />

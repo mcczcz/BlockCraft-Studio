@@ -43,25 +43,25 @@ export function LibraryHeader({
 }) {
   const label = labels[kind];
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <h1 className="text-xl font-semibold sm:text-2xl">{label}库</h1>
+        <h1 className="text-lg font-semibold sm:text-xl">{label}库</h1>
         <span className="chip tabular-nums">{count}</span>
         <button
           type="button"
           className="action primary ml-auto"
           onClick={() => navigate(kind, "create")}
         >
-          <Plus size={17} />
+          <Plus size={16} />
           新建{label}
         </button>
-        {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
+        {children && <div className="flex flex-wrap items-center gap-1.5">{children}</div>}
       </div>
       {count > 0 && (
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative min-w-0 flex-[1_1_12rem]">
             <Search
-              size={16}
+              size={15}
               className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400"
             />
             <input
@@ -155,42 +155,44 @@ export function ResourceEditorHeader({
             ? "recipe"
             : "file";
   return (
-    <div className="border-b border-ink/8">
-      <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-2 px-3 py-2 sm:px-7 sm:py-4 lg:px-10">
+    <div className="border-b border-ink/8 bg-zinc-900/50">
+      <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-2 px-4 py-2 sm:px-6 lg:px-8">
         <button
           type="button"
-          className="action px-2"
+          className="action min-h-8 px-2 text-xs text-zinc-400"
           aria-label={"返回" + labels[kind] + "库"}
           onClick={() => navigate(kind)}
         >
-          <ArrowLeft size={18} />
+          <ArrowLeft size={16} />
           <span className="hidden sm:inline">{labels[kind]}库</span>
         </button>
-        <div className="min-w-0 flex-1 sm:border-l sm:border-ink/8 sm:pl-5">
-          <h1 className="truncate font-semibold sm:text-lg" title={title}>
-            {title}
-          </h1>
-          <code className="block truncate text-xs text-zinc-400" title={path}>
-            {subtitle || path}
-          </code>
+        <div className="min-w-0 flex-1 sm:border-l sm:border-ink/8 sm:pl-3.5">
+          <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+            <h1 className="truncate text-sm font-semibold sm:text-base" title={title}>
+              {title}
+            </h1>
+            <code className="truncate font-mono text-xs text-zinc-400" title={path}>
+              {subtitle || path}
+            </code>
+          </div>
         </div>
-        <div className="order-last flex w-full gap-1 rounded-xl bg-zinc-900 p-1 sm:order-none sm:w-auto">
+        <div className="order-last flex w-full gap-0.5 rounded-lg border border-ink/8 bg-ink/[0.03] p-0.5 sm:order-none sm:w-auto">
           <button
             type="button"
             aria-pressed={gui}
-            className="action flex-1"
+            className="action min-h-8 flex-1 rounded-md px-2.5 text-xs"
             onClick={() => navigate(kind, "edit")}
           >
-            <SlidersHorizontal size={16} />
+            <SlidersHorizontal size={14} />
             可视化
           </button>
           <button
             type="button"
             aria-pressed={!gui}
-            className="action flex-1"
+            className="action min-h-8 flex-1 rounded-md px-2.5 text-xs"
             onClick={() => navigate(kind, "code")}
           >
-            <Code2 size={16} />
+            <Code2 size={14} />
             JSON
           </button>
         </div>

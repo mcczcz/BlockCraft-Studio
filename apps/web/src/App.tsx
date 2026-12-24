@@ -3,14 +3,15 @@ import {
   AlertCircle,
   CheckCircle2,
   ChevronDown,
+  CircleUserRound,
   Download,
   Moon,
   Redo2,
+  Search,
   Sparkles,
   Sun,
   Undo2,
   Upload,
-  CircleUserRound,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Panel } from "./components/Panel.js";
@@ -45,6 +46,7 @@ export function App({ localOnly }: { localOnly: boolean }) {
   }, []);
   const selectedPath = useProjectStore((s) => s.selectedPath);
   const projectName = useProjectStore((s) => s.projectName);
+  const namespace = useProjectStore((s) => s.namespace);
   const projectId = useProjectStore((s) => s.projectId);
   const user = useProjectStore((s) => s.user);
   const undo = useProjectStore((s) => s.undo);
@@ -60,6 +62,7 @@ export function App({ localOnly }: { localOnly: boolean }) {
   const scope = assistantScope({ user, projectId });
   const [assistantOpen, setAssistantOpen] = useState(false);
   const prepare = useRef<PrepareAssistant | null>(null);
+  const openPickerRef = useRef<((kind: "files" | "commands" | "search") => void) | null>(null);
   const launchAssistant: PrepareAssistant = (request) => {
     if (!user) {
       // Close the editor or validation dialog before opening the account panel.
@@ -210,16 +213,18 @@ export function App({ localOnly }: { localOnly: boolean }) {
           </strong>
           <button
             type="button"
-            className="flex min-w-0 items-center gap-1 rounded-lg px-2 py-1 text-left transition-colors hover:bg-ink/7 lg:ml-3 lg:px-3"
+            className="flex min-w-0 items-center gap-1.5 rounded-lg px-2 py-1 text-left transition-colors hover:bg-ink/7 lg:ml-2 lg:px-2.5"
             aria-label="项目管理"
-            title="项目管理"
+            title={`${projectName} (${namespace}) · 切换或管理项目`}
             onClick={() => setTool("projects")}
           >
             <span className="min-w-0">
-              <strong className="block truncate text-zinc-200">{active ? projectName : "项目管理"}</strong>
-              <SaveStatus />
+              <strong className="block truncate text-sm leading-tight text-zinc-100">
+                {projectName}
+              </strong>
+              <SaveStatus namespace={namespace} />
             </span>
-            <ChevronDown className="shrink-0 text-zinc-400" size={15} />
+            <ChevronDown className="shrink-0 text-zinc-400" size={14} />
           </button>
         </div>
         {(canUndo || canRedo) && (
@@ -232,7 +237,7 @@ export function App({ localOnly }: { localOnly: boolean }) {
               onClick={undo}
               disabled={!canUndo}
             >
-              <Undo2 size={17} />
+              <Undo2 size={16} />
             </button>
             <button
               type="button"
@@ -242,21 +247,26 @@ export function App({ localOnly }: { localOnly: boolean }) {
               onClick={redo}
               disabled={!canRedo}
             >
-              <Redo2 size={17} />
+              <Redo2 size={16} />
             </button>
           </div>
         )}
         <div className="ml-auto flex shrink-0 items-center gap-0.5 md:gap-1">
+          <button
+            type="button"
+            className="action ghost-outline hidden h-8 min-h-8 gap-2 px-2.5 text-xs text-zinc-400 lg:inline-flex"
+            title="快速打开文件 (Ctrl+P)"
+            aria-label="快速打开文件"
+            onClick={() => openPickerRef.current?.("files")}
+          >
+            <Search size={14} />
+            <span>快速打开</span>
+            <kbd className="rounded bg-ink/7 px-1 py-0.5 font-mono text-[10px] text-zinc-400">
+              Ctrl+P
+            </kbd>
+          </button>
           <ValidationButton onOpen={() => setTool("validation")} />
-            <button
-              type="button"
-              className="action hidden px-2 md:inline-flex"
-              title={theme === "dark" ? "切换为白色背景" : "切换为黑色背景"}
-              aria-label={theme === "dark" ? "切换为白色背景" : "切换为黑色背景"}
-              onClick={toggleTheme}
-            >
-              {theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}
-            </button>
+          <span className="mx-0.5 hidden h-4 w-px bg-ink/10 md:block" aria-hidden="true" />
           <button
             type="button"
             className="action hidden md:inline-flex"
@@ -264,10 +274,20 @@ export function App({ localOnly }: { localOnly: boolean }) {
             title={user ? undefined : "登录后使用 AI 助手"}
             onClick={toggleAssistant}
           >
-            <Sparkles size={17} className="text-emerald-400" />
+            <Sparkles size={16} className="text-emerald-400" />
             {aiBusy ? "生成中…" : aiPending ? "AI 待确认" : "AI 助手"}
           </button>
           <div className="hidden items-center gap-1 md:flex">{transfers(closeTool)}</div>
+          <span className="mx-0.5 hidden h-4 w-px bg-ink/10 md:block" aria-hidden="true" />
+          <button
+            type="button"
+            className="action hidden px-2 md:inline-flex"
+            title={theme === "dark" ? "切换为白色背景" : "切换为黑色背景"}
+            aria-label={theme === "dark" ? "切换为白色背景" : "切换为黑色背景"}
+            onClick={toggleTheme}
+          >
+            {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
+          </button>
           <button
             type="button"
             className="action px-2 text-sm"
@@ -275,7 +295,7 @@ export function App({ localOnly }: { localOnly: boolean }) {
             title={user?.username ?? "登录"}
             onClick={() => setTool("account")}
           >
-            <CircleUserRound size={17} className={user ? "text-emerald-300" : ""} />
+            <CircleUserRound size={16} className={user ? "text-emerald-300" : ""} />
             {user ? (
               <span className="hidden max-w-24 truncate xl:block">{user.username}</span>
             ) : (
@@ -315,7 +335,12 @@ export function App({ localOnly }: { localOnly: boolean }) {
         />
         <EditorSession.Provider value={editorTabs.session}>
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-            <EditorTabsBar key={projectId} controller={editorTabs} navigate={navigate} />
+            <EditorTabsBar
+              key={projectId}
+              controller={editorTabs}
+              navigate={navigate}
+              openPickerRef={openPickerRef}
+            />
             <main
               key={projectId}
               className="flex min-h-0 min-w-0 flex-1"
@@ -334,6 +359,7 @@ export function App({ localOnly }: { localOnly: boolean }) {
                   navigate={navigate}
                   onNew={() => setTool("new")}
                   onResume={() => openProject(true)}
+                  onValidation={() => setTool("validation")}
                 />
               )}
             </main>
@@ -416,20 +442,38 @@ export function App({ localOnly }: { localOnly: boolean }) {
   );
 }
 
-function SaveStatus() {
+function SaveStatus({ namespace }: { namespace: string }) {
   const saveStatus = useProjectStore((s) => s.saveStatus);
   const user = useProjectStore((s) => s.user);
+  const statusText =
+    saveStatus === "saved"
+      ? user
+        ? "已云端同步"
+        : "本机已保存"
+      : saveStatus === "pending"
+        ? "保存中…"
+        : "保存失败";
   return (
-    <span
-      className={`block truncate text-xs ${saveStatus === "error" ? "text-red-300" : "text-zinc-400"}`}
-    >
-      {saveStatus === "saved"
-        ? user
-          ? "已保存到云端"
-          : "已保存到本机"
-        : saveStatus === "pending"
-          ? "保存中…"
-          : "保存失败"}
+    <span className="flex items-center gap-1.5 text-[11px] leading-tight text-zinc-400">
+      <code className="hidden max-w-28 truncate font-mono sm:inline">{namespace}</code>
+      <span className="hidden text-zinc-600 sm:inline">·</span>
+      <span
+        className={`inline-flex items-center gap-1 truncate ${
+          saveStatus === "error" ? "text-red-300" : ""
+        }`}
+      >
+        <span
+          aria-hidden="true"
+          className={`size-1.5 shrink-0 rounded-full ${
+            saveStatus === "saved"
+              ? "bg-emerald-400"
+              : saveStatus === "pending"
+                ? "bg-amber-400"
+                : "bg-red-400"
+          }`}
+        />
+        {statusText}
+      </span>
     </span>
   );
 }
