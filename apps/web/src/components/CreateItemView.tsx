@@ -17,19 +17,19 @@ export function CreateItemView({ onCreated, onBack }: CreateItemViewProps) {
   const initialTemplate = ITEM_TEMPLATES[0] as ItemTemplateSpec;
 
   const [selectedTemplateId, setSelectedTemplateId] = useState<ItemTemplateId>(initialTemplate.id);
-  const [itemId, setItemId] = useState(initialTemplate.defaultIdSuggestion);
-  const [displayNameZh, setDisplayNameZh] = useState(initialTemplate.defaultNameZhSuggestion);
+  const [customId, setItemId] = useState<string>();
+  const [customNameZh, setDisplayNameZh] = useState<string>();
   const [displayNameEn, setDisplayNameEn] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   const selectedTemplate =
     ITEM_TEMPLATES.find((tpl) => tpl.id === selectedTemplateId) ?? initialTemplate;
 
+  const itemId = customId ?? selectedTemplate.defaultIdSuggestion;
+  const displayNameZh = customNameZh ?? selectedTemplate.defaultNameZhSuggestion;
+
   function handleSelectTemplate(tpl: ItemTemplateSpec) {
     setSelectedTemplateId(tpl.id);
-    setItemId(tpl.defaultIdSuggestion);
-    setDisplayNameZh(tpl.defaultNameZhSuggestion);
-    setDisplayNameEn("");
     setError(null);
   }
 

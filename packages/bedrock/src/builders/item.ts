@@ -6,6 +6,7 @@ import {
 } from "../constants.js";
 import type { ItemDefinitionInput } from "../types.js";
 import type { VirtualFileSystem } from "../vfs.js";
+import { itemLanguagePaths } from "../itemLanguagePaths.js";
 
 interface ItemTextureAtlas {
   resource_pack_name: string;
@@ -44,6 +45,7 @@ export function addItemToVfs(
     throw new Error(`Invalid item id: "${input.id}"`);
   }
 
+  const languages = itemLanguagePaths(vfs, "write");
   const identifier = `${input.namespace}:${input.id}`;
   const itemPath = `BP/items/${input.id}.json`;
   const textureKey = `${input.namespace}_${input.id}`;
@@ -101,12 +103,12 @@ export function addItemToVfs(
 
   // Sync localization files
   const langKey = `item.${identifier}.name`;
-  const zhLang = vfs.readText("RP/texts/zh_CN.lang") ?? "";
-  vfs.writeText("RP/texts/zh_CN.lang", upsertLangEntry(zhLang, langKey, input.displayNameZh));
+  const zhLang = vfs.readText(languages.zh) ?? "";
+  vfs.writeText(languages.zh, upsertLangEntry(zhLang, langKey, input.displayNameZh));
 
-  const enLang = vfs.readText("RP/texts/en_US.lang") ?? "";
+  const enLang = vfs.readText(languages.en) ?? "";
   vfs.writeText(
-    "RP/texts/en_US.lang",
+    languages.en,
     upsertLangEntry(enLang, langKey, input.displayNameEn ?? input.displayNameZh),
   );
 

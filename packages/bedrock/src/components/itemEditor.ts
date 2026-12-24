@@ -1,5 +1,6 @@
 import { TARGET_FORMAT_VERSION } from "../constants.js";
 import type { VirtualFileSystem } from "../vfs.js";
+import { itemLanguagePaths } from "../itemLanguagePaths.js";
 
 export type ItemMenuCategory = "equipment" | "items" | "nature" | "construction" | "none";
 
@@ -87,6 +88,14 @@ export function parseItemDocument(
   vfs: VirtualFileSystem,
   path: string,
 ): { ok: true; doc: ParsedItemDocument } | { ok: false; error: string } {
+  return parseWithLanguages(vfs, path, itemLanguagePaths(vfs, "read"));
+}
+
+function parseWithLanguages(
+  vfs: VirtualFileSystem,
+  path: string,
+  languages: ReturnType<typeof itemLanguagePaths>,
+): ReturnType<typeof parseItemDocument> {
   const rawText = vfs.readText(path);
   if (rawText === undefined) {
     return { ok: false, error: `File not found: ${path}` };
@@ -109,8 +118,8 @@ export function parseItemDocument(
   }
 
   const langKey = itemLanguageKey(identifier, itemBlock);
-  const zhVal = readLangValue(vfs.readText("RP/texts/zh_CN.lang"), langKey) ?? "";
-  const enVal = readLangValue(vfs.readText("RP/texts/en_US.lang"), langKey) ?? "";
+  const zhVal = readLangValue(vfs.readText(languages.zh), langKey) ?? "";
+  const enVal = readLangValue(vfs.readText(languages.en), langKey) ?? "";
 
   return {
     ok: true,
@@ -178,6 +187,9 @@ export function updateItemMeta(
     throw new Error(`Item at "${path}" is missing identifier`);
   }
 
+  const languages = patch.displayNameZh !== undefined || patch.displayNameEn !== undefined
+    ? itemLanguagePaths(vfs, "write")
+    : undefined;
   if (patch.menuCategory !== undefined) {
     if (!itemBlock.description) {
       itemBlock.description = { identifier };
@@ -189,14 +201,15 @@ export function updateItemMeta(
     vfs.writeJson(path, raw);
   }
 
+  if (!languages) return;
   const langKey = itemLanguageKey(identifier, itemBlock);
   if (patch.displayNameZh !== undefined) {
-    const zh = vfs.readText("RP/texts/zh_CN.lang") ?? "";
-    vfs.writeText("RP/texts/zh_CN.lang", upsertLangLine(zh, langKey, patch.displayNameZh));
+    const zh = vfs.readText(languages.zh) ?? "";
+    vfs.writeText(languages.zh, upsertLangLine(zh, langKey, patch.displayNameZh));
   }
   if (patch.displayNameEn !== undefined) {
-    const en = vfs.readText("RP/texts/en_US.lang") ?? "";
-    vfs.writeText("RP/texts/en_US.lang", upsertLangLine(en, langKey, patch.displayNameEn));
+    const en = vfs.readText(languages.en) ?? "";
+    vfs.writeText(languages.en, upsertLangLine(en, langKey, patch.displayNameEn));
   }
 }
 
@@ -231,11 +244,12 @@ export function listRegisteredItems(
   }
 
   const summaries: RegisteredItemSummary[] = [];
+  const languages = itemLanguagePaths(vfs, "read");
 
   for (const path of itemPath ? [itemPath] : vfs.listFiles("BP/items/")) {
     if (!path.endsWith(".json")) continue;
 
-    const parsed = parseItemDocument(vfs, path);
+    const parsed = parseWithLanguages(vfs, path, languages);
     if (!parsed.ok) {
       summaries.push({
         path,

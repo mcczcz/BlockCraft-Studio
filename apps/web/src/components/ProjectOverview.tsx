@@ -17,6 +17,7 @@ import { type Navigate, modules } from "../workspace.js";
 import { ItemArt } from "./ItemArt.js";
 import { EditorAI } from "./assistant/EditorAI.js";
 import { summarizeItemStats } from "./itemSummary.js";
+import { issueRange } from "./ValidationPanel.js";
 
 const libraries = modules.filter(
   (m) => m.group === "content" || m.id === "textures" || m.id === "languages",
@@ -196,8 +197,9 @@ export function ProjectOverview({
                   key={`${issue.path ?? "global"}-${idx}`}
                   type="button"
                   onClick={() => {
-                    if (issue.path && snapshot.files[issue.path]) {
-                      selectFile(issue.path);
+                    const entry = snapshot.files[issue.path];
+                    if (entry?.kind === "text") {
+                      selectFile(issue.path, issueRange(entry.content, issue));
                       navigate("files", "edit");
                     } else {
                       onValidation();

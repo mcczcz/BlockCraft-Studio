@@ -109,6 +109,7 @@ export function App({ localOnly }: { localOnly: boolean }) {
     id: "overview",
     section: "list",
   });
+  const [locateRevision, setLocateRevision] = useState(0);
   const active = modules.find((entry) => entry.id === page.id);
   useEffect(() => {
     if (
@@ -347,7 +348,9 @@ export function App({ localOnly }: { localOnly: boolean }) {
             >
               {active ? (
                 <active.View
-                  key={active.id}
+                  key={active.id === "languages" || active.id === "references"
+                    ? `${active.id}:${locateRevision}`
+                    : active.id}
                   module={active}
                   paths={paths}
                   section={page.section}
@@ -423,9 +426,12 @@ export function App({ localOnly }: { localOnly: boolean }) {
       {(tool === "validation" || tool === "export") && (
         <ValidationPanel
           onClose={closeTool}
-          onLocate={() => {
+          onLocate={(workspace) => {
             closeTool();
-            navigate("files", "edit");
+            if (workspace === "languages" || workspace === "references") {
+              setLocateRevision((revision) => revision + 1);
+            }
+            navigate(workspace, "edit");
           }}
           onExport={
             tool === "export"

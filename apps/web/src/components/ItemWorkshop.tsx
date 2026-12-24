@@ -11,6 +11,8 @@ import {
   type RegisteredItemSummary,
 } from "@mc-studio/bedrock";
 import { Panel } from "./Panel.js";
+import { ChangePreview, type ProposedChange } from "./ChangePreview.js";
+import { copyNames, suggestCopyId } from "./copyResource.js";
 import { ItemChoices } from "./ItemRules.js";
 import { readLocal, writeLocal } from "../store/browserStorage.js";
 import { useProjectStore } from "../store/projectStore.js";
@@ -29,16 +31,12 @@ type Props = {
   onOpen: (path: string) => void;
 };
 function suggest(items: RegisteredItemSummary[], id: string) {
-  const base = (id.split(":")[1] || "item").replace(/[^a-z0-9_]/g, "_").slice(0, 52) + "_copy";
-  let value = base,
-    n = 2;
-  while (
-    items.some(
-      (i) => i.identifier.endsWith(":" + value) || i.path === "BP/items/" + value + ".json",
-    )
-  )
-    value = base + n++;
-  return value;
+  const occupied = new Set<string>();
+  for (const item of items) {
+    occupied.add(item.identifier.split(":").pop()!.toLowerCase());
+    occupied.add(item.path.replace(/^BP\/items\//i, "").replace(/\.json$/i, "").toLowerCase());
+  }
+  return suggestCopyId(id.split(":")[1] || "item", "item", occupied);
 }
 function readTemplates(key: string): ItemPreset[] | null {
   const raw = readLocal(key);
@@ -68,6 +66,9 @@ export function ItemWorkshop({ mode, items, selected, onClose, onOpen }: Props) 
     mode === "save" || mode === "templates" ? readTemplates(storage) : [],
   );
   const [preset, setPreset] = useState(0);
+  const [customId, setCustomId] = useState<string>();
+  const [customName, setCustomName] = useState<string>();
+  const [preview, setPreview] = useState<ProposedChange & { target: string }>();
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
   const [checked, setChecked] = useState<string[]>([]);
@@ -138,7 +139,8 @@ export function ItemWorkshop({ mode, items, selected, onClose, onOpen }: Props) 
           speed: Number(get("speed")),
           recipes: data.has("recipes"),
         });
-      } else if (mode === "copy" && selected) {
+      } else if (mode === "copy") {
+        if (!selected || selected.parseError) throw new Error("请先修复原物品定义。");
         target = copyItem(
           vfs,
           selected,
@@ -149,6 +151,13 @@ export function ItemWorkshop({ mode, items, selected, onClose, onOpen }: Props) 
           data.has("texture"),
           data.has("recipes"),
         );
+        copyNames(snapshot, vfs, selected.path, `item.${namespace}:${id}.name`, data.has("translations"), {
+          zh: name || id,
+          en: en || name || id,
+        });
+        setError("");
+        setPreview({ before: snapshot, after: vfs.toSnapshot(), target });
+        return;
       } else if (template) {
         target = fromPreset(vfs, template, namespace, id, name || id, en || undefined).itemPath;
       } else return;
@@ -179,7 +188,10 @@ export function ItemWorkshop({ mode, items, selected, onClose, onOpen }: Props) 
                   className="control flex-1"
                   aria-label="选择模板"
                   value={preset}
-                  onChange={(e) => setPreset(Number(e.target.value))}
+                  onChange={(e) => {
+                    setPreset(Number(e.target.value));
+                    setError("");
+                  }}
                 >
                   {templates.map((t, i) => (
                     <option key={t.name} value={i}>
@@ -220,7 +232,7 @@ export function ItemWorkshop({ mode, items, selected, onClose, onOpen }: Props) 
             </label>
           )}
           {(gear || mode === "copy" || (mode === "templates" && template)) && (
-            <div key={template?.name} className="grid gap-3">
+            <div className="grid gap-3">
               <label className="grid gap-1">
                 {gear ? "套装 ID 前缀" : "新物品 ID"}
                 <div className="flex items-center gap-1">
@@ -231,7 +243,8 @@ export function ItemWorkshop({ mode, items, selected, onClose, onOpen }: Props) 
                     maxLength={gear ? 53 : 64}
                     name="id"
                     className="control flex-1"
-                    defaultValue={gear ? "ruby" : suggest(items, sourceId)}
+                    value={customId ?? (gear ? "ruby" : suggest(items, sourceId))}
+                    onChange={(e) => setCustomId(e.target.value)}
                   />
                 </div>
               </label>
@@ -241,13 +254,12 @@ export function ItemWorkshop({ mode, items, selected, onClose, onOpen }: Props) 
                   required
                   name="name"
                   className="control"
-                  defaultValue={
-                    gear
-                      ? "红宝石"
-                      : selected
-                        ? (selected.displayNameZh || selected.identifier) + " 副本"
-                        : template?.name
-                  }
+                  value={customName ?? (gear
+                    ? "红宝石"
+                    : selected
+                      ? (selected.displayNameZh || selected.identifier) + " 副本"
+                      : template?.name ?? "")}
+                  onChange={(e) => setCustomName(e.target.value)}
                 />
               </label>
               {!gear && (
@@ -271,13 +283,16 @@ export function ItemWorkshop({ mode, items, selected, onClose, onOpen }: Props) 
                   disabled={!selected?.iconBase64}
                   defaultChecked={!!selected?.iconBase64}
                 />{" "}
-                复制主贴图到独立文件
+                复制主贴图到独立文件{!selected?.iconBase64 && "（无可用主贴图）"}
+              </label>
+              <label className="block">
+                <input type="checkbox" name="translations" defaultChecked /> 复制其他语言的译文
               </label>
               <label className="block">
                 <input type="checkbox" name="recipes" /> 复制以此物品为产物的配方
               </label>
               <p className="text-xs leading-relaxed text-zinc-400">
-                支持可视化编辑的有序、无序和熔炼配方。复制后材料不变，同一组材料可能匹配多个产物，请按需调整。
+                保留物品组件，新建中英文语言键。未复制主贴图时使用占位图。支持可视化编辑的有序、无序和熔炼配方，材料不变，可能与原配方冲突。
               </p>
             </>
           )}
@@ -471,11 +486,22 @@ export function ItemWorkshop({ mode, items, selected, onClose, onOpen }: Props) 
                   ? "修改 " + checked.length + " 件"
                   : mode === "save"
                     ? "保存模板"
-                    : "创建并编辑"}
+                    : mode === "copy" ? "预览变更" : "创建并编辑"}
             </button>
           </div>
         </div>
       </form>
+      {preview && (
+        <ChangePreview
+          change={preview}
+          action="复制"
+          onClose={() => setPreview(undefined)}
+          onApplied={() => {
+            onClose();
+            onOpen(preview.target);
+          }}
+        />
+      )}
     </Panel>
   );
 }

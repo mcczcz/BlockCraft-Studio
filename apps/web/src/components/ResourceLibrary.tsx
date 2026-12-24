@@ -16,6 +16,8 @@ import { type ReactNode, useState } from "react";
 import { useProjectStore } from "../store/projectStore.js";
 import type { Navigate } from "../workspace.js";
 import { ItemWorkshop } from "./ItemWorkshop.js";
+import { ChangePreview } from "./ChangePreview.js";
+import { copyDefinition, suggestDefinitionId } from "./copyResource.js";
 import { ResourceLanguages } from "./LanguagesWorkspace.js";
 import { Panel } from "./Panel.js";
 import { EditorAI } from "./assistant/EditorAI.js";
@@ -23,6 +25,60 @@ import { labels, resourceImpact, type LibraryId } from "./resourceImpact.js";
 
 type Library = { kind: LibraryId; navigate: Navigate };
 type Resource = Library & { path: string; title: string };
+
+function CopyDefinitionPanel({ kind, path, onClose, onOpen }: {
+  kind: "blocks" | "entities";
+  path: string;
+  onClose: () => void;
+  onOpen: (file: string) => void;
+}) {
+  const namespace = useProjectStore((s) => s.namespace);
+  const snapshot = useProjectStore((s) => s.snapshot);
+  const [preview, setPreview] = useState<ReturnType<typeof copyDefinition>>();
+  const [suggestion] = useState(() => suggestDefinitionId(snapshot, kind, path));
+  const [error, setError] = useState("");
+  const block = kind === "blocks";
+  return (
+    <Panel title={"复制" + labels[kind]} layout="confirm" onClose={onClose}>
+      <form className="grid gap-4 p-4" onSubmit={(event) => {
+        event.preventDefault();
+        const data = new FormData(event.currentTarget);
+        try {
+          setError("");
+          setPreview(copyDefinition(snapshot, kind, path, namespace, String(data.get("id")).trim(),
+            data.has("related"), data.has("translations")));
+        } catch (err) {
+          setError(err instanceof Error ? err.message : String(err));
+        }
+      }}>
+        <code className="break-all text-xs text-zinc-400">{path}</code>
+        <label className="grid gap-1">
+          新{labels[kind]} ID
+          <span className="flex items-center gap-1">
+            <code className="text-xs">{namespace}:</code>
+            <input className="control min-w-0 flex-1" name="id" required maxLength={64}
+              pattern="[a-z][a-z0-9_]*" defaultValue={suggestion} autoCapitalize="off" />
+          </span>
+        </label>
+        <label><input type="checkbox" name="translations" defaultChecked /> 复制已有的名称翻译</label>
+        <label>
+          <input type="checkbox" name="related" defaultChecked /> {block ? "复制绑定的战利品表，更新自身掉落" : "复制匹配的生成规则"}
+        </label>
+        <p className="text-xs leading-relaxed text-zinc-400">
+          {block ? "材质和模型仍共用。取消复制战利品表时保留原表引用。" : "只复制行为定义，不生成客户端实体、模型或贴图。"}
+          不修改原资源及其他文件对它的引用。
+        </p>
+        {error && <p role="alert" className="break-all text-red-300">{error}</p>}
+        <div className="flex justify-end gap-2">
+          <button type="button" className="action" onClick={onClose}>取消</button>
+          <button type="submit" className="action primary">预览变更</button>
+        </div>
+      </form>
+      {preview && <ChangePreview change={preview} action="复制" onClose={() => setPreview(undefined)}
+        onApplied={() => onOpen(preview.target)} />}
+    </Panel>
+  );
+}
 
 export function LibraryHeader({
   kind,
@@ -248,6 +304,20 @@ function ResourceDialog({
     selectFile(file);
     navigate(target, "edit");
   }
+  if (mode === "copy" && (kind === "blocks" || kind === "entities")) {
+    return (
+      <CopyDefinitionPanel
+        kind={kind}
+        path={path}
+        onClose={onClose}
+        onOpen={(file) => {
+          onClose();
+          selectFile(file);
+          navigate(kind, "edit");
+        }}
+      />
+    );
+  }
   if (mode === "copy" || mode === "save") {
     const items = listRegisteredItems(VirtualFileSystem.fromSnapshot(snapshot));
     return (
@@ -299,6 +369,11 @@ function ResourceDialog({
                 保存为个人模板
               </button>
             </>
+          )}
+          {(kind === "blocks" || kind === "entities") && (
+            <button type="button" className="action justify-start" onClick={() => setMode("copy")}>
+              复制{label}
+            </button>
           )}
           <button type="button" className="action justify-start" onClick={() => go("files")}>
             <FolderClosed size={16} />
