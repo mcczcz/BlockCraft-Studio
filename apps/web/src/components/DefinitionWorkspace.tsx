@@ -11,6 +11,8 @@ import { CreateFeature, FeatureGuiEditor } from "./FeatureGuiEditor.js";
 import { featureInfo } from "./feature.js";
 import { FileContent } from "./FileContent.js";
 import { LootGuiEditor } from "./LootGuiEditor.js";
+import { TradeGuiEditor } from "./TradeGuiEditor.js";
+import { tradeInfo } from "./trade.js";
 import { LibraryHeader, ResourceCard, ResourceEditorHeader } from "./ResourceLibrary.js";
 import { blockInfo, editable, readJson, rows, str, translation, type Row } from "./blockLoot.js";
 
@@ -28,7 +30,8 @@ export function DefinitionWorkspace({
   const { id, label, icon: Icon } = module;
   const entity = id === "entities" || id === "spawn_rules";
   const feature = id === "features" || id === "feature_rules";
-  if (!entity && !feature && id !== "blocks" && id !== "loot_tables") throw new Error("未知编辑器");
+  const trading = id === "trading";
+  if (!entity && !feature && !trading && id !== "blocks" && id !== "loot_tables") throw new Error("未知编辑器");
   const block = id === "blocks";
   const path =
     selectedPath && module.matches(selectedPath) && snapshot.files[selectedPath]
@@ -40,6 +43,7 @@ export function DefinitionWorkspace({
   }
   const info = (file: string) => {
     const doc = readJson(snapshot, file);
+    if (trading) return tradeInfo(file, doc);
     if (entity || feature) {
       const { identifier, detail, valid } = feature ? featureInfo(doc, id) : entityInfo(doc, id);
       return {
@@ -96,7 +100,7 @@ export function DefinitionWorkspace({
             query={search}
             setQuery={setSearch}
             navigate={navigate}
-            placeholder={id === "loot_tables" ? "搜索文件名或掉落物 ID" : undefined}
+            placeholder={trading ? "搜索路径、支付或获得物品 ID" : id === "loot_tables" ? "搜索文件名或掉落物 ID" : undefined}
           />
           {!entries.length && (
             <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-ink/10 py-20 text-zinc-400">
@@ -165,13 +169,15 @@ export function DefinitionWorkspace({
             <p className="text-amber-300">
               {!doc
                 ? "无法解析 JSON。"
-                : feature
-                  ? "请检查地物类型、description.identifier 和生成条件结构。"
-                  : entity
-                    ? `请检查 ${entityInfo(doc, id).root} 的标识符和${id === "entities" ? "组件" : "生成条件"}结构。`
-                    : block
-                      ? "请检查 minecraft:block 的标识符和组件结构。"
-                      : "请检查 pools 数组和各奖池的 entries 数组。"}
+                : trading
+                  ? "请检查 tiers 中的 groups 或 trades，以及每笔交易的 wants 和 gives 数组。"
+                  : feature
+                    ? "请检查地物类型、description.identifier 和生成条件结构。"
+                    : entity
+                      ? `请检查 ${entityInfo(doc, id).root} 的标识符和${id === "entities" ? "组件" : "生成条件"}结构。`
+                      : block
+                        ? "请检查 minecraft:block 的标识符和组件结构。"
+                        : "请检查 pools 数组和各奖池的 entries 数组。"}
             </p>
             <button
               type="button"
@@ -190,6 +196,8 @@ export function DefinitionWorkspace({
               <EntityGuiEditor kind={id} doc={doc} path={path} save={save} navigate={navigate} />
             ) : block ? (
               <BlockGuiEditor doc={doc} path={path} save={save} navigate={navigate} />
+            ) : trading ? (
+              <TradeGuiEditor doc={doc} save={save} />
             ) : (
               <LootGuiEditor doc={doc} path={path} save={save} navigate={navigate} />
             )}

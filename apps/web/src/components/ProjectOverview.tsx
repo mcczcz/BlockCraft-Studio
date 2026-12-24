@@ -31,6 +31,7 @@ const accents: Record<string, string> = {
   features: "bg-emerald-400/12 text-emerald-300",
   feature_rules: "bg-sky-400/12 text-sky-300",
   loot_tables: "bg-amber-400/12 text-amber-300",
+  trading: "bg-emerald-400/12 text-emerald-300",
   recipes: "bg-violet-400/12 text-[var(--studio-violet)]",
   textures: "bg-rose-400/12 text-[var(--studio-rose)]",
   languages: "bg-sky-400/12 text-sky-300",

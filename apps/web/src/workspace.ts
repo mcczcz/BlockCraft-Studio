@@ -8,6 +8,7 @@ import {
   Trees,
   MapPinned,
   PawPrint,
+  ArrowRightLeft,
   Grid3X3,
   Images,
   Languages,
@@ -20,6 +21,7 @@ import type { ComponentType } from "react";
 import { DefinitionWorkspace } from "./components/DefinitionWorkspace.js";
 import { entityPaths } from "./components/entity.js";
 import { featurePaths } from "./components/feature.js";
+import { isTradeTable } from "./components/trade.js";
 import { FilesWorkspace } from "./components/FilesWorkspace.js";
 import { LanguagesWorkspace } from "./components/LanguagesWorkspace.js";
 import { ItemsWorkspace } from "./components/ItemsWorkspace.js";
@@ -107,6 +109,14 @@ export const modules = [
     label: "战利品表",
     icon: Gift,
     matches: (path: string) => /^BP\/loot_tables\/.+\.json$/i.test(path),
+    View: DefinitionWorkspace,
+  },
+  {
+    id: "trading",
+    group: "content",
+    label: "交易表",
+    icon: ArrowRightLeft,
+    matches: isTradeTable,
     View: DefinitionWorkspace,
   },
   {

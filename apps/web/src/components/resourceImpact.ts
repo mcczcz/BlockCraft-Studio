@@ -3,6 +3,7 @@ import type { WorkspaceModule } from "../workspace.js";
 import { blockInfo, linkedBlocks, obj, readJson, str } from "./blockLoot.js";
 import { entityFiles, entityInfo } from "./entity.js";
 import { featureFiles, featureInfo } from "./feature.js";
+import { linkedTraders } from "./trade.js";
 
 export type LibraryId = Extract<WorkspaceModule, { group: "content" } | { id: "textures" }>["id"];
 export const labels: Record<LibraryId, string> = {
@@ -13,6 +14,7 @@ export const labels: Record<LibraryId, string> = {
   features: "地物",
   feature_rules: "地物生成规则",
   loot_tables: "战利品表",
+  trading: "交易表",
   recipes: "配方",
   textures: "贴图",
 };
@@ -45,6 +47,9 @@ export function resourceImpact(
   const doc = readJson(snapshot, path);
   if (kind === "loot_tables") {
     for (const file of linkedBlocks(snapshot, path)) add(file, "方块掉落");
+  }
+  if (kind === "trading") {
+    for (const file of linkedTraders(snapshot, path)) add(file, "实体交易");
   }
   if (kind === "entities" || kind === "spawn_rules") {
     const { identifier } = entityInfo(doc, kind);

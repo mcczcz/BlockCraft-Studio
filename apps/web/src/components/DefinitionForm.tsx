@@ -4,6 +4,7 @@ import { Check } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { useProjectStore } from "../store/projectStore.js";
 import { Panel } from "./Panel.js";
+import { newTier, tradeTemplates } from "./trade.js";
 import {
   type DefinitionKind,
   type Row,
@@ -69,7 +70,7 @@ export function CreateDefinition({
   onClose,
   onCreated,
 }: {
-  kind: DefinitionKind;
+  kind: DefinitionKind | "trading";
   bind?: { path: string; doc: Row };
   onClose: () => void;
   onCreated: (path: string) => void;
@@ -80,7 +81,9 @@ export function CreateDefinition({
   const references = useProjectStore((s) => s.references);
   const ready = useProjectStore((s) => s.analysisStatus === "ready");
   const block = kind === "blocks";
-  const label = block ? "方块" : "战利品表";
+  const trading = kind === "trading";
+  const label = block ? "方块" : trading ? "交易表" : "战利品表";
+  const templates = block ? blockTemplates : trading ? tradeTemplates : lootTemplates;
   const sourceId = bind && blockInfo(bind.doc).identifier;
   const [input, setInput] = useState(
     bind ? bind.path.replace(/^BP\/blocks\//i, "blocks/").replace(/\.json$/i, "") : "",
@@ -111,6 +114,8 @@ export function CreateDefinition({
         const lang = translation(snapshot, locale, blockInfo(doc).key);
         vfs.writeText(lang.path, lang.set(value));
       }
+    } else if (trading) {
+      vfs.writeJson(path, { tiers: template === 2 ? [] : [newTier(template === 1)] });
     } else {
       vfs.writeJson(path, { pools: template === 2 ? [] : [newPool(sourceId, template === 1)] });
       if (bind)
@@ -130,7 +135,7 @@ export function CreateDefinition({
       >
         <h3 className="font-medium">选择模板</h3>
         <div className="grid gap-2 sm:grid-cols-3">
-          {(block ? blockTemplates : lootTemplates).map((tpl, index) => (
+          {templates.map((tpl, index) => (
             <button
               key={tpl.label}
               type="button"
@@ -156,13 +161,13 @@ export function CreateDefinition({
             创建后绑定到 {sourceId}，原战利品表文件会保留。
           </p>
         )}
-        <Field label={block ? "方块 ID" : "战利品表文件名"}>
+        <Field label={block ? "方块 ID" : label + "文件名"}>
           <input
             className="control"
             required
             autoCapitalize="off"
             spellCheck={false}
-            placeholder={block ? "ruby_block" : "blocks/ruby_block"}
+            placeholder={block ? "ruby_block" : trading ? "economy_trades/baker" : "blocks/ruby_block"}
             value={input}
             onChange={(e) => setInput(e.target.value)}
           />
