@@ -3,6 +3,7 @@ import { VirtualFileSystem, normalizeVfsPath } from "./vfs.js";
 
 const TEXT_EXTENSIONS = new Set([
   ".json",
+  ".material",
   ".lang",
   ".txt",
   ".mcfunction",

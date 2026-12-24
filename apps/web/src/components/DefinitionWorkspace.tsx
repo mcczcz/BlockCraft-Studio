@@ -1,8 +1,8 @@
-import { Code2 } from "lucide-react";
-import { type ReactElement, useState } from "react";
+import { Code2, ExternalLink, Plus } from "lucide-react";
+import { type ReactElement, useEffect, useState } from "react";
 import { EditorScroll } from "./editorTabs.js";
 import { useProjectStore } from "../store/projectStore.js";
-import type { WorkspaceProps } from "../workspace.js";
+import { type WorkspaceProps, singletonModules } from "../workspace.js";
 import { BlockGuiEditor } from "./BlockGuiEditor.js";
 import { CreateDefinition } from "./DefinitionForm.js";
 import { CreateEntity, EntityGuiEditor } from "./EntityGuiEditor.js";
@@ -14,7 +14,12 @@ import { LootGuiEditor } from "./LootGuiEditor.js";
 import { TradeGuiEditor } from "./TradeGuiEditor.js";
 import { tradeInfo } from "./trade.js";
 import { LibraryHeader, ResourceCard, ResourceEditorHeader } from "./ResourceLibrary.js";
-import { blockInfo, editable, readJson, rows, str, translation, type Row } from "./blockLoot.js";
+import { blockInfo, editable, isRow, readJson, rows, str, translation, type Row } from "./blockLoot.js";
+import { PackCreate } from "./PackCreate.js";
+import { PackGuiEditor } from "./PackGuiEditor.js";
+import { isPackKind } from "./packFields.js";
+import { arrayFiles, lineFiles, packDocs, packInfo, parseDocument } from "./packDefinitions.js";
+
 
 export function DefinitionWorkspace({
   module,
@@ -31,17 +36,32 @@ export function DefinitionWorkspace({
   const entity = id === "entities" || id === "spawn_rules";
   const feature = id === "features" || id === "feature_rules";
   const trading = id === "trading";
-  if (!entity && !feature && !trading && id !== "blocks" && id !== "loot_tables") throw new Error("未知编辑器");
+  const pack = isPackKind(id);
+  if (!entity && !feature && !trading && !pack && id !== "blocks" && id !== "loot_tables") throw new Error("未知编辑器");
   const block = id === "blocks";
+  const singleFile = singletonModules.has(id) && paths.length === 1;
   const path =
     selectedPath && module.matches(selectedPath) && snapshot.files[selectedPath]
       ? selectedPath
       : "";
+  useEffect(() => {
+    if (singleFile && section === "list" && paths[0]) {
+      selectFile(paths[0]);
+      navigate(id, "edit");
+    }
+  }, [singleFile, section, paths, id, selectFile, navigate]);
   function open(target: string) {
     selectFile(target);
     navigate(id, "edit");
   }
   const info = (file: string) => {
+    if (pack) {
+      const content = snapshot.files[file];
+      if(lineFiles.has(id) && content?.kind === "text") return packInfo(file,{source:content.content},id);
+      const data = content?.kind === "text" ? parseDocument(content.content) : undefined;
+      const doc = arrayFiles.has(id) ? (Array.isArray(data) ? { __array: data } : undefined) : isRow(data) ? data : undefined;
+      return packInfo(file, doc, id);
+    }
     const doc = readJson(snapshot, file);
     if (trading) return tradeInfo(file, doc);
     if (entity || feature) {
@@ -107,7 +127,9 @@ export function DefinitionWorkspace({
               <Icon size={36} />
               {paths.length
                 ? "没有匹配结果"
-                : "还没有" + label + "，点击「新建" + label + "」开始。"}
+                : id === "manifests"
+                  ? "当前项目未找到 manifest.json，可在「项目文件」中查看或新建。"
+                  : "还没有" + label + "，点击「新建" + label + "」开始。"}
             </div>
           )}
           <div className="grid gap-3 xl:grid-cols-2">
@@ -143,7 +165,9 @@ export function DefinitionWorkspace({
           </div>
         </div>
         {section === "create" &&
-          (feature ? (
+          (id === "manifests" ? null : pack ? (
+            <PackCreate kind={id} paths={paths} onClose={createProps.onClose} onCreated={createProps.onCreated} />
+          ) : feature ? (
             <CreateFeature kind={id} {...createProps} />
           ) : entity ? (
             <CreateEntity kind={id} {...createProps} />
@@ -155,12 +179,54 @@ export function DefinitionWorkspace({
   }
   const gui = section === "edit";
   const { doc, valid, title } = info(path);
+  const client = /^RP\//i.test(path);
+  const formatVersion = typeof doc?.format_version === "string" ? doc.format_version : "";
+  const subtitle = pack
+    ? `${client ? "资源包" : "行为包"}${formatVersion ? ` · ${formatVersion}` : ""} · ${path}`
+    : undefined;
+  const headerExtra = pack ? (
+    <>
+      {singleFile && id !== "manifests" && (
+        <button
+          type="button"
+          className="action min-h-8 gap-1 px-2 text-xs text-emerald-300"
+          title={"向" + label + "追加条目"}
+          onClick={() => navigate(id, "create")}
+        >
+          <Plus size={14} />
+          <span className="hidden lg:inline">追加</span>
+        </button>
+      )}
+      {id !== "functions" && id !== "behavior_texts" && (
+        <a
+          className="action min-h-8 gap-1 px-2 text-xs text-zinc-400"
+          href={packDocs(id, client)}
+          target="_blank"
+          rel="noreferrer"
+          title="查看格式参考文档"
+        >
+          <ExternalLink size={14} />
+          <span className="hidden lg:inline">参考</span>
+        </a>
+      )}
+    </>
+  ) : undefined;
   function save(next: Row) {
     updateTextFile(path, JSON.stringify(next, null, 2) + "\n");
   }
   return (
     <div className="flex min-w-0 flex-1 flex-col">
-      <ResourceEditorHeader kind={id} path={path} title={title} gui={gui} navigate={navigate} />
+      <ResourceEditorHeader
+        kind={id}
+        path={path}
+        title={title}
+        subtitle={subtitle}
+        backLabel={singleFile ? "项目概览" : undefined}
+        onBack={singleFile ? () => navigate("overview") : undefined}
+        extra={headerExtra}
+        gui={gui}
+        navigate={navigate}
+      />
       <div className="min-h-0 flex-1" key={path}>
         {!gui ? (
           <FileContent />
@@ -169,6 +235,7 @@ export function DefinitionWorkspace({
             <p className="text-amber-300">
               {!doc
                 ? "无法解析 JSON。"
+                : pack ? "请检查" + label + "的根节点和文件结构。"
                 : trading
                   ? "请检查 tiers 中的 groups 或 trades，以及每笔交易的 wants 和 gives 数组。"
                   : feature
@@ -190,7 +257,9 @@ export function DefinitionWorkspace({
           </div>
         ) : (
           <EditorScroll path={path}>
-            {feature ? (
+            {pack ? (
+              <PackGuiEditor kind={id} path={path} doc={doc} />
+            ) : feature ? (
               <FeatureGuiEditor kind={id} doc={doc} path={path} save={save} navigate={navigate} />
             ) : entity ? (
               <EntityGuiEditor kind={id} doc={doc} path={path} save={save} navigate={navigate} />

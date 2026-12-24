@@ -4,8 +4,12 @@ import { blockInfo, linkedBlocks, obj, readJson, str } from "./blockLoot.js";
 import { entityFiles, entityInfo } from "./entity.js";
 import { featureFiles, featureInfo } from "./feature.js";
 import { linkedTraders } from "./trade.js";
+import { packLabels, type PackKind } from "./packFields.js";
 
-export type LibraryId = Extract<WorkspaceModule, { group: "content" } | { id: "textures" }>["id"];
+export type LibraryId = Exclude<
+  WorkspaceModule["id"],
+  "languages" | "resources" | "references" | "files"
+>;
 export const labels: Record<LibraryId, string> = {
   items: "物品",
   blocks: "方块",
@@ -17,6 +21,7 @@ export const labels: Record<LibraryId, string> = {
   trading: "交易表",
   recipes: "配方",
   textures: "贴图",
+  ...packLabels,
 };
 
 // Include links maintained by the individual editors as well as the project index.

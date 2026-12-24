@@ -23,6 +23,22 @@ import { Panel } from "./Panel.js";
 import { EditorAI } from "./assistant/EditorAI.js";
 import { labels, resourceImpact, type LibraryId } from "./resourceImpact.js";
 
+function sourceLabel(kind: LibraryId) {
+  return kind === "functions" || kind === "behavior_texts" ? "源码" : "JSON";
+}
+
+const libraryTitles: Partial<Record<LibraryId, string>> = {
+  items: "物品库",
+  blocks: "方块库",
+  entities: "实体库",
+  recipes: "合成配方",
+  textures: "贴图库",
+};
+
+export function libraryTitle(kind: LibraryId): string {
+  return libraryTitles[kind] ?? labels[kind];
+}
+
 type Library = { kind: LibraryId; navigate: Navigate };
 type Resource = Library & { path: string; title: string };
 
@@ -98,22 +114,24 @@ export function LibraryHeader({
   children?: ReactNode;
 }) {
   const label = labels[kind];
+  const heading = libraryTitle(kind);
+  const showSearch = count > 3 || query.length > 0 || !!filter;
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <h1 className="text-lg font-semibold sm:text-xl">{label}库</h1>
+        <h1 className="text-lg font-semibold sm:text-xl">{heading}</h1>
         <span className="chip tabular-nums">{count}</span>
-        <button
+        {kind !== "manifests" && <button
           type="button"
           className="action primary ml-auto"
           onClick={() => navigate(kind, "create")}
         >
           <Plus size={16} />
           新建{label}
-        </button>
+        </button>}
         {children && <div className="flex flex-wrap items-center gap-1.5">{children}</div>}
       </div>
-      {count > 0 && (
+      {showSearch && (
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative min-w-0 flex-[1_1_12rem]">
             <Search
@@ -178,16 +196,16 @@ export function ResourceCard({
           <button
             type="button"
             className="action min-h-8 gap-1 px-2 text-xs"
-            title="编辑 JSON"
-            aria-label={"编辑 JSON " + path}
+            title={"编辑 " + sourceLabel(kind)}
+            aria-label={"编辑 " + sourceLabel(kind) + " " + path}
             onClick={() => open("code")}
           >
             <Code2 size={15} />
-            <span className="hidden @[12rem]:inline">JSON</span>
+            <span className="hidden @[12rem]:inline">{sourceLabel(kind)}</span>
           </button>
         )}
         <div className="ml-auto">
-          <ResourceMenu {...resource} />
+          {kind !== "manifests" && <ResourceMenu {...resource} />}
         </div>
       </div>
     </div>
@@ -197,9 +215,19 @@ export function ResourceCard({
 export function ResourceEditorHeader({
   gui,
   subtitle,
+  backLabel,
+  onBack,
+  extra,
   ...resource
-}: Resource & { gui: boolean; subtitle?: string }) {
+}: Resource & {
+  gui: boolean;
+  subtitle?: string;
+  backLabel?: string;
+  onBack?: () => void;
+  extra?: ReactNode;
+}) {
   const { kind, title, path, navigate } = resource;
+  const heading = backLabel ?? libraryTitle(kind);
   const ai =
     kind === "items"
       ? "item"
@@ -216,11 +244,11 @@ export function ResourceEditorHeader({
         <button
           type="button"
           className="action min-h-8 px-2 text-xs text-zinc-400"
-          aria-label={"返回" + labels[kind] + "库"}
-          onClick={() => navigate(kind)}
+          aria-label={"返回" + heading}
+          onClick={() => (onBack ? onBack() : navigate(kind))}
         >
           <ArrowLeft size={16} />
-          <span className="hidden sm:inline">{labels[kind]}库</span>
+          <span className="hidden sm:inline">{heading}</span>
         </button>
         <div className="min-w-0 flex-1 sm:border-l sm:border-ink/8 sm:pl-3.5">
           <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
@@ -249,14 +277,15 @@ export function ResourceEditorHeader({
             onClick={() => navigate(kind, "code")}
           >
             <Code2 size={14} />
-            JSON
+            {sourceLabel(kind)}
           </button>
         </div>
+        {extra}
         {(kind === "items" || kind === "blocks" || kind === "entities") && (
           <ResourceLanguages key={path} path={path} navigate={navigate} />
         )}
         <EditorAI kind={ai} path={path} />
-        <ResourceMenu key={path} {...resource} />
+        {kind !== "manifests" && <ResourceMenu key={path} {...resource} />}
       </div>
     </div>
   );

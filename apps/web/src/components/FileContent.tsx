@@ -2,6 +2,7 @@ import { useShallow } from "zustand/react/shallow";
 import type { OnMount } from "@monaco-editor/react";
 import { lazy, memo, Suspense, useContext, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { EditorSession } from "./editorTabs.js";
+import { AudioPreview, audioType } from "./AudioPreview.js";
 import { useProjectStore } from "../store/projectStore.js";
 import { useTheme } from "../theme.js";
 
@@ -125,7 +126,9 @@ export const FileContent = memo(function FileContent() {
   }
   return (
     <div className="flex h-full flex-col items-center justify-center gap-3 p-4 text-zinc-400">
-      {entry?.kind === "binary" && selectedPath && /\.png$/i.test(selectedPath) ? (
+      {entry?.kind === "binary" && selectedPath && audioType(selectedPath) ? (
+        <AudioPreview key={selectedPath} path={selectedPath} />
+      ) : entry?.kind === "binary" && selectedPath && /\.png$/i.test(selectedPath) ? (
         <img
           src={"data:image/png;base64," + entry.base64}
           alt={selectedPath}

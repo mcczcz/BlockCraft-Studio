@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Command, FileCode2, Search, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Command, FileCode2, X } from "lucide-react";
 import { type MutableRefObject, useEffect, useRef, useState } from "react";
 import { flushProject, useProjectStore } from "../store/projectStore.js";
 import { modules, type Navigate } from "../workspace.js";
@@ -277,15 +277,6 @@ export function EditorTabsBar({
               );
             })}
           </nav>
-          <button
-            type="button"
-            className={tool}
-            title="快速打开文件 (Ctrl+P)"
-            aria-label="快速打开文件"
-            onClick={() => show("files")}
-          >
-            <Search size={15} />
-          </button>
           <button
             type="button"
             className={tool}

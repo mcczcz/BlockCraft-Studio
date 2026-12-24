@@ -255,14 +255,14 @@ export function App({ localOnly }: { localOnly: boolean }) {
         <div className="ml-auto flex shrink-0 items-center gap-0.5 md:gap-1">
           <button
             type="button"
-            className="action ghost-outline hidden h-8 min-h-8 gap-2 px-2.5 text-xs text-zinc-400 lg:inline-flex"
+            className="action ghost-outline hidden h-8 min-h-8 gap-2 px-2 text-xs text-zinc-400 md:inline-flex lg:px-2.5"
             title="快速打开文件 (Ctrl+P)"
             aria-label="快速打开文件"
             onClick={() => openPickerRef.current?.("files")}
           >
             <Search size={14} />
-            <span>快速打开</span>
-            <kbd className="rounded bg-ink/7 px-1 py-0.5 font-mono text-[10px] text-zinc-400">
+            <span className="hidden lg:inline">快速打开</span>
+            <kbd className="hidden rounded bg-ink/7 px-1 py-0.5 font-mono text-[10px] text-zinc-400 lg:inline">
               Ctrl+P
             </kbd>
           </button>
@@ -331,7 +331,10 @@ export function App({ localOnly }: { localOnly: boolean }) {
           active={active}
           navigate={navigate}
           focused={
-            page.section !== "list" || active?.group === "resources" || active?.group === "tools"
+            page.section === "edit" ||
+            page.section === "code" ||
+            active?.id === "files" ||
+            active?.id === "resources"
           }
         />
         <EditorSession.Provider value={editorTabs.session}>

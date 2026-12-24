@@ -31,10 +31,17 @@ const commonDirs = [
   "BP/spawn_rules",
   "BP/features",
   "BP/feature_rules",
+  "BP/biomes",
+  "BP/animation_controllers",
+  "BP/animations",
   "BP/recipes",
   "BP/loot_tables",
   "BP/functions",
   "BP/scripts",
+  "BP/item_catalog",
+  "BP/dialogue",
+  "BP/cameras/presets",
+  "BP/shapes",
   "BP/texts",
   "RP/textures/items",
   "RP/textures/blocks",
@@ -43,6 +50,25 @@ const commonDirs = [
   "RP/entity",
   "RP/animations",
   "RP/animation_controllers",
+  "RP/render_controllers",
+  "RP/attachables",
+  "RP/particles",
+  "RP/fogs",
+  "RP/atmospherics",
+  "RP/lighting",
+  "RP/color_grading",
+  "RP/water",
+  "RP/block_culling",
+  "RP/ui",
+  "RP/items",
+  "RP/materials",
+  "RP/models/blocks",
+  "BP/dimensions",
+  "BP/worldgen/structures",
+  "BP/worldgen/structure_sets",
+  "BP/worldgen/template_pools",
+  "BP/worldgen/processors",
+  "RP/biomes",
   "RP/texts",
   "RP/sounds",
 ];
@@ -103,6 +129,8 @@ export function FileDialog({ request, folders, resourcesOnly, onDone, onClose }:
     (creating || !isDir || !within(dir, path));
   const available = folders.filter(allowed);
   const suggestions = commonDirs.filter((dir) => allowed(dir) && !folders.includes(dir));
+  const bpSuggestions = suggestions.filter((dir) => within(dir, "BP"));
+  const rpSuggestions = suggestions.filter((dir) => within(dir, "RP"));
   const analyzing = !ready && !creating && action !== "copy" && affected.length > 0;
   const unchanged = !creating && !deleting && target === path;
 
@@ -165,9 +193,18 @@ export function FileDialog({ request, folders, resourcesOnly, onDone, onClose }:
                       {dir}
                     </option>
                   ))}
-                  {suggestions.length > 0 && (
-                    <optgroup label="常用目录 · 自动创建">
-                      {suggestions.map((dir) => (
+                  {bpSuggestions.length > 0 && (
+                    <optgroup label="行为包常用目录 (BP) · 自动创建">
+                      {bpSuggestions.map((dir) => (
+                        <option key={dir} value={dir}>
+                          {dir}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {rpSuggestions.length > 0 && (
+                    <optgroup label="资源包常用目录 (RP) · 自动创建">
+                      {rpSuggestions.map((dir) => (
                         <option key={dir} value={dir}>
                           {dir}
                         </option>
