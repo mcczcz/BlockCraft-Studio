@@ -15,6 +15,7 @@ import { useProjectStore } from "../store/projectStore.js";
 import { useUnsavedDraft } from "../store/draftGuard.js";
 import { Panel } from "./Panel.js";
 import { IconButton } from "./PixelLayers.js";
+import { FrameOptions, AnimationDetails } from "./AnimationDetails.js";
 import { ModelViewport } from "./ModelViewport.js";
 import { type Files, type Model, type V3, geometry, starterTexture } from "./entityModel.js";
 import {
@@ -27,7 +28,8 @@ import {
   decodeClip,
   defaults,
   editFrame,
-  evaluate,
+  eventTimes,
+  type Frame,
   freeAlias,
   playback,
   readAnimations,
@@ -84,7 +86,7 @@ function Studio({ files, labels, close, model }: Props & { model: Model }) {
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
-  const [copied, setCopied] = useState<{ channel: Channel; value: V3 }>();
+  const [copied, setCopied] = useState<{ channel: Channel; frame: Frame }>();
   const [error, setError] = useState("");
   const [imported, setImported] = useState<ReturnType<typeof readAnimations>>();
   const [lengthInput, setLengthInput] = useState<string>();
@@ -99,12 +101,29 @@ function Studio({ files, labels, close, model }: Props & { model: Model }) {
   const frames = tracks[name]?.[channel] ?? [];
   const selected = frames.find((f) => f.time === time);
   const all = useMemo(() => framesOf(clip), [clip]);
-  const last = all.reduce((end, f) => Math.max(end, f.time), 0);
+  const events = useMemo(() => eventTimes(clip), [clip]);
+  const last = all.reduce((end, f) => Math.max(end, f.time), Math.max(0, ...events));
   const unknown = Object.keys(tracks).filter((key) => !bones.some((b) => b.name === key));
   const dirty = draft !== clean;
   useUnsavedDraft(dirty);
   const walk = bones.some((b) => /^(front|back)_(left|right)$/.test(b.name));
-  const valid = all.length > 0 && (!unknown.length || !!binding) && !!alias;
+  const valid = (all.length > 0 || events.length > 0) && !!alias;
+  function frameError() {
+    if (
+      all.some((f) =>
+        [...f.value, ...(f.pre ?? [])].some((x) => typeof x === "string" && !x.trim()),
+      )
+    )
+      return "请填全关键帧的三轴数值或 Molang 表达式。";
+    for (const key of ["particle_effects", "sound_effects"]) {
+      for (const [t, value] of Object.entries(obj(clip.settings?.[key]))) {
+        if (
+          (Array.isArray(value) ? value : [value]).some((event) => !str(obj(event).effect).trim())
+        )
+          return t + " 秒的" + (key === "particle_effects" ? "粒子" : "音效") + "缺少效果别名。";
+      }
+    }
+  }
   function seek(t: number) {
     setPlaying(false);
     setTime(Math.max(0, Math.min(length, t)));
@@ -163,7 +182,12 @@ function Studio({ files, labels, close, model }: Props & { model: Model }) {
           .toLowerCase()
           .replace(/[^a-z0-9_]/g, "_");
         choose({
-          clip: decodeClip(obj(raw)),
+          clip: decodeClip(
+            obj(raw),
+            source.startsWith("import:")
+              ? imported?.doc.format_version
+              : library.definitions.get(id)?.doc.format_version,
+          ),
           alias: freeAlias(files, /^[a-z]/.test(stem) ? stem : "action"),
           trigger: "always",
         });
@@ -186,6 +210,11 @@ function Studio({ files, labels, close, model }: Props & { model: Model }) {
     setChannel(c);
     let next = clip;
     if (!tracks[name]?.[c] && time > 0) next = editFrame(next, name, c, 0, defaults[c]);
+    const frame = tracks[name]?.[c]?.find((f) => f.time === time);
+    if (frame?.value.some((x) => typeof x === "string")) {
+      setError("此帧含 Molang，请在右侧编辑各轴。");
+      return;
+    }
     change({ ...draft, clip: editFrame(next, name, c, time, v) }, key);
   }
   function moveKey(next: number) {
@@ -236,6 +265,11 @@ function Studio({ files, labels, close, model }: Props & { model: Model }) {
     if (!dirty || window.confirm("放弃尚未保存的动画修改？")) close();
   }
   function save() {
+    const issue = frameError();
+    if (issue) {
+      setError(issue);
+      return;
+    }
     try {
       const state = useProjectStore.getState();
       if (state.snapshot !== files.snapshot) throw new Error("项目已更改，请重新打开动画编辑器。");
@@ -408,31 +442,40 @@ function Studio({ files, labels, close, model }: Props & { model: Model }) {
                 </button>
               ))}
             </div>
-            <div className="grid grid-cols-3 gap-1">
-              {value.map((n, i) => (
-                <label key={i} className="grid gap-1 text-xs text-zinc-400">
-                  {"XYZ"[i]}
-                  {channel === "rotation" ? " °" : channel === "scale" ? " 倍" : ""}
-                  <input
-                    type="number"
-                    className="control w-full px-1 text-xs"
-                    value={round(n)}
-                    disabled={playing}
-                    step={channel === "scale" ? 0.1 : channel === "rotation" ? 5 : 0.5}
-                    onFocus={(e) => e.target.select()}
-                    onBlur={() => {
-                      merge.current = "";
-                    }}
-                    onChange={(e) => {
-                      if (!Number.isFinite(e.target.valueAsNumber)) return;
-                      const v = [...value] as V3;
-                      v[i] = e.target.valueAsNumber;
-                      record(channel, v, "axis" + i);
-                    }}
-                  />
-                </label>
-              ))}
-            </div>
+            {selected && !playing ? (
+              <FrameOptions
+                frame={selected}
+                change={(frame, key) =>
+                  change({ ...draft, clip: editFrame(clip, name, channel, time, frame) }, key)
+                }
+              />
+            ) : (
+              <div className="grid grid-cols-3 gap-1">
+                {value.map((n, i) => (
+                  <label key={i} className="grid gap-1 text-xs text-zinc-400">
+                    {"XYZ"[i]}
+                    {channel === "rotation" ? " °" : channel === "scale" ? " 倍" : ""}
+                    <input
+                      type="number"
+                      className="control w-full px-1 text-xs"
+                      value={round(n)}
+                      disabled={playing}
+                      step={channel === "scale" ? 0.1 : channel === "rotation" ? 5 : 0.5}
+                      onFocus={(e) => e.target.select()}
+                      onBlur={() => {
+                        merge.current = "";
+                      }}
+                      onChange={(e) => {
+                        if (!Number.isFinite(e.target.valueAsNumber)) return;
+                        const v = [...value] as V3;
+                        v[i] = e.target.valueAsNumber;
+                        record(channel, v, "axis" + i);
+                      }}
+                    />
+                  </label>
+                ))}
+              </div>
+            )}
             <div className="flex items-center gap-1">
               <button
                 type="button"
@@ -447,7 +490,7 @@ function Studio({ files, labels, close, model }: Props & { model: Model }) {
                 label="复制此帧"
                 icon={Copy}
                 disabled={!selected || playing}
-                onClick={() => setCopied({ channel, value })}
+                onClick={() => selected && setCopied({ channel, frame: selected })}
               />
               <IconButton
                 label="删除此帧"
@@ -462,7 +505,13 @@ function Studio({ files, labels, close, model }: Props & { model: Model }) {
                 type="button"
                 className="action w-full text-xs"
                 disabled={playing}
-                onClick={() => record(copied.channel, copied.value)}
+                onClick={() => {
+                  setChannel(copied.channel);
+                  change({
+                    ...draft,
+                    clip: editFrame(clip, name, copied.channel, time, copied.frame),
+                  });
+                }}
               >
                 粘贴{titles[copied.channel]}到当前时间
               </button>
@@ -487,6 +536,15 @@ function Studio({ files, labels, close, model }: Props & { model: Model }) {
                   }}
                 />
               </label>
+            )}
+            {!playing && (
+              <AnimationDetails
+                clip={clip}
+                desc={files.desc}
+                time={time}
+                seek={seek}
+                change={(clip, key) => change({ ...draft, clip }, key)}
+              />
             )}
             <div className="space-y-2 border-t border-ink/10 pt-3">
               <label className="grid gap-1 text-xs text-zinc-400">
@@ -536,7 +594,7 @@ function Studio({ files, labels, close, model }: Props & { model: Model }) {
             <button
               type="button"
               className="action primary min-h-8 text-xs"
-              disabled={!all.length}
+              disabled={!all.length && !events.length}
               onClick={play}
             >
               {playing ? <Pause size={14} /> : <Play size={14} />}
@@ -601,6 +659,25 @@ function Studio({ files, labels, close, model }: Props & { model: Model }) {
                 className="block w-full accent-emerald-400"
               />
             </div>
+            {!!events.length && (
+              <>
+                <span className="text-center text-amber-300">事件</span>
+                <div className="relative h-6 rounded bg-ink/5">
+                  {Array.from(new Set(events), (t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      className="absolute top-0 size-6 -translate-x-1/2 text-amber-300"
+                      title={"事件 " + t + " 秒"}
+                      style={{ left: (t / length) * 100 + "%" }}
+                      onClick={() => seek(t)}
+                    >
+                      ◆
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
             {channels.map((c) => (
               <div key={c} className="contents">
                 <button
@@ -670,10 +747,8 @@ function Studio({ files, labels, close, model }: Props & { model: Model }) {
         >
           {error ||
             (unknown.length
-              ? "模型中找不到骨骼 " +
-                unknown.join("、") +
-                (binding ? "，对应轨道将原样保留。" : "，请选择骨骼匹配的动作。")
-              : !all.length
+              ? "模型中找不到骨骼 " + unknown.join("、") + "，对应轨道将原样保留。"
+              : !all.length && !events.length
                 ? "试试「新建或打开动作」里的点头模板，或选骨骼，在两个时间点设置不同角度。"
                 : binding?.shared
                   ? "此动画由多个引用共用，保存时将为当前动作创建副本。"

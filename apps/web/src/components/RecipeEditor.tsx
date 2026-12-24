@@ -7,11 +7,14 @@ import {
   recipeDocument,
   readRecipe,
   recipeItemId,
+  recipeInputs,
   listRecipeStations,
   defaultStation,
 } from "@mc-studio/bedrock";
 import {
   ArrowRight,
+  FlaskConical,
+  Hammer,
   Box,
   ChevronRight,
   Code2,
@@ -35,6 +38,10 @@ export const types = {
   shaped: { label: "有序合成", icon: Grid3X3 },
   shapeless: { label: "无序合成", icon: Shuffle },
   furnace: { label: "熔炼", icon: Flame },
+  brewing_mix: { label: "酿造混合", icon: FlaskConical },
+  brewing_container: { label: "酿造容器", icon: FlaskConical },
+  smithing_transform: { label: "锻造升级", icon: Hammer },
+  smithing_trim: { label: "锻造纹饰", icon: Hammer },
 };
 const vanilla: Record<string, string> = {
   stick: "木棍",
@@ -138,7 +145,7 @@ export function RecipeEditor({ initial, path, output, onClose, onSaved }: Props)
   const [dirty, setDirty] = useState(false);
   const [preview, setPreview] = useState(false);
   const [stationInput, setStationInput] = useState("");
-  const [stationDrafts, setStationDrafts] = useState<Partial<Record<Recipe["kind"], string[]>>>({});
+  const [drafts, setDrafts] = useState<Partial<Record<Recipe["kind"], Recipe>>>({});
   const [stationError, setStationError] = useState("");
   const aiDirty = dirty || !!stationInput.trim();
   const choices = useMemo<Choice[]>(() => {
@@ -199,15 +206,51 @@ export function RecipeEditor({ initial, path, output, onClose, onSaved }: Props)
   }
   function switchKind(next: Recipe["kind"]) {
     if (next === kind) return;
-    setStationDrafts({ ...stationDrafts, [kind]: recipe.stations });
-    const stations = stationDrafts[next] ?? [defaultStation(next)];
-    change({ kind: next, count: next === "furnace" ? 1 : recipe.count, stations });
+    setDrafts({ ...drafts, [kind]: recipe });
+    const grid = next === "shaped" || next === "shapeless";
+    const fresh = emptyRecipe(namespace, output);
+    const nextDraft = drafts[next] ?? {
+      ...fresh,
+      kind: next,
+      identifier,
+      stations: [defaultStation(next)],
+      output: next === "smithing_trim" ? "" : recipe.output,
+      ...(grid && crafting
+        ? { slots, count: recipe.count, extraResults: recipe.extraResults, unlock: recipe.unlock }
+        : {}),
+    };
+    setRecipe(nextDraft);
+    setDirty(true);
+    setError("");
     setStationInput("");
     setStationError("");
     setActive(0);
   }
   const furnace = kind === "furnace";
-  const limit = furnace ? 1 : 9;
+  const crafting = kind === "shaped" || kind === "shapeless";
+  const trim = kind === "smithing_trim";
+  const limit = recipeInputs[kind].length || 9;
+  const labels: Record<string, string> = {
+    input: furnace ? "原料" : kind === "brewing_mix" ? "基础药水" : "容器",
+    reagent: "酿造材料",
+    template: "锻造模板",
+    base: "基础物品",
+    addition: "附加材料",
+  };
+  const slotLabel = (i: number) =>
+    i === 9 ? "产物" : (labels[recipeInputs[kind][i]!] ?? "材料 " + (i + 1));
+  const extras = recipe.extraResults ?? [];
+  const rules = Array.isArray(recipe.unlock) ? recipe.unlock : recipe.unlock ? [recipe.unlock] : [];
+  function setRules(next: typeof rules) {
+    change({
+      unlock:
+        next.length === 1 && "context" in next[0]! && !Array.isArray(recipe.unlock)
+          ? next[0]
+          : next.length
+            ? next
+            : undefined,
+    });
+  }
   function change(patch: Partial<Recipe>) {
     setError("");
     setDirty(true);
@@ -228,14 +271,14 @@ export function RecipeEditor({ initial, path, output, onClose, onSaved }: Props)
       const next = slots.slice();
       next[index] = id;
       change({ slots: next });
-      setActive(!id ? index : index + 1 >= limit ? 9 : index + 1);
+      setActive(!id ? index : index + 1 >= limit ? (trim ? 0 : 9) : index + 1);
     }
   }
   function slot(index: number) {
     const result = index === 9;
     const id = result ? recipe.output : slots[index];
     const item = choices.find((i) => i.id === id);
-    const label = result ? "产物" : furnace ? "原料" : "材料 " + (index + 1);
+    const label = slotLabel(index);
     return (
       <button
         type="button"
@@ -269,7 +312,7 @@ export function RecipeEditor({ initial, path, output, onClose, onSaved }: Props)
           <>
             {item ? icon(item) : <Box size={18} />}
             <span className="max-w-full truncate px-1 text-[11px]">
-              {item?.name ?? id.split(":").at(-1)}
+              {item?.name ?? (id.startsWith("#") ? "#" : "") + id.split(":").at(-1)}
             </span>
           </>
         ) : (
@@ -288,7 +331,7 @@ export function RecipeEditor({ initial, path, output, onClose, onSaved }: Props)
               {types[kind].label} · {path ?? "原版配方模板 · 保留原版 ID 可覆盖同名配方"}
             </p>
           ) : (
-            <div className="flex gap-1 rounded-xl bg-zinc-950 p-1">
+            <div className="grid grid-cols-2 gap-1 rounded-xl bg-zinc-950 p-1 sm:grid-cols-4">
               {(Object.keys(types) as Recipe["kind"][]).map((k) => {
                 const { icon: Icon, label } = types[k];
                 return (
@@ -326,7 +369,11 @@ export function RecipeEditor({ initial, path, output, onClose, onSaved }: Props)
                   ? "单个原料 → 单个产物"
                   : kind === "shaped"
                     ? "按摆放位置合成"
-                    : "材料顺序不限"}
+                    : kind === "shapeless"
+                      ? "材料顺序不限"
+                      : trim
+                        ? "为基础装备添加纹饰，保留原有属性"
+                        : types[kind].label}
               </span>
               <button
                 type="button"
@@ -341,19 +388,40 @@ export function RecipeEditor({ initial, path, output, onClose, onSaved }: Props)
               </button>
             </div>
             <div className="flex items-center justify-center gap-2 sm:gap-6">
-              <div className={furnace ? "w-20" : "grid w-full max-w-60 grid-cols-3 gap-1.5"}>
-                {Array.from({ length: limit }, (_, i) => slot(i))}
+              <div
+                className={
+                  furnace
+                    ? "w-20"
+                    : limit === 2
+                      ? "grid w-full max-w-44 grid-cols-2 gap-1.5"
+                      : "grid w-full max-w-60 grid-cols-3 gap-1.5"
+                }
+              >
+                {Array.from({ length: limit }, (_, i) =>
+                  crafting ? (
+                    slot(i)
+                  ) : (
+                    <div key={i} className="min-w-0 text-center text-xs text-zinc-400">
+                      {slotLabel(i)}
+                      {slot(i)}
+                    </div>
+                  ),
+                )}
               </div>
-              {furnace ? (
-                <Flame className="shrink-0 text-orange-400" />
-              ) : (
-                <ArrowRight className="shrink-0 text-zinc-500" size={20} />
+              {!trim && (
+                <>
+                  {furnace ? (
+                    <Flame className="shrink-0 text-orange-400" />
+                  ) : (
+                    <ArrowRight className="shrink-0 text-zinc-500" size={20} />
+                  )}
+                  <div className="shrink-0">{slot(9)}</div>
+                </>
               )}
-              <div className="shrink-0">{slot(9)}</div>
             </div>
             <div className="flex items-center gap-2 border-t border-ink/8 pt-2 text-xs">
               <span className="min-w-0 flex-1 truncate text-emerald-300">
-                {active === 9 ? "产物" : "材料 " + (active + 1)} ·{" "}
+                {slotLabel(active)} ·{" "}
                 {(active === 9 ? recipe.output : slots[active]) || "请选择或拖入物品"}
               </span>
               <button
@@ -365,101 +433,248 @@ export function RecipeEditor({ initial, path, output, onClose, onSaved }: Props)
                 清除此格
               </button>
             </div>
-          </div>
-          <fieldset className="grid min-w-0 gap-2">
-            <legend className="mb-2 text-xs text-zinc-400">适用工作站 · 可多选</legend>
-            <div className="flex max-h-44 flex-wrap gap-1 overflow-y-auto">
-              {Array.from(stationOptions, ([tag, label]) => {
-                const selected = recipe.stations.includes(tag);
-                return (
-                  <button
-                    key={tag}
-                    type="button"
-                    title={tag}
-                    aria-pressed={selected}
-                    className="action max-w-full flex-wrap break-all px-2 text-xs"
-                    onClick={() => {
-                      setStationError("");
-                      change({
-                        stations: selected
-                          ? recipe.stations.filter((t) => t !== tag)
-                          : [...recipe.stations, tag],
-                      });
+            {active < 9 && (
+              <div className="flex gap-2">
+                {(crafting || trim || furnace) && (
+                  <select
+                    className="control"
+                    aria-label="原料类型"
+                    value={slots[active]?.startsWith("#") ? "tag" : "item"}
+                    onChange={(e) => {
+                      const next = slots.slice();
+                      next[active] =
+                        (e.target.value === "tag" ? "#" : "") +
+                        (slots[active] ?? "").replace(/^#/, "");
+                      change({ slots: next });
                     }}
                   >
-                    {label}
-                    {label !== tag && !vanillaTags.has(tag) && (
-                      <code className="text-[11px] opacity-75">{tag}</code>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-            <div className="flex gap-2">
-              <input
-                className="control min-w-0 flex-1 font-mono text-xs"
-                aria-label="自定义工作站标签"
-                placeholder={
-                  furnace ? "熔炼标签，例如 alloy_furnace" : "合成标签，例如 gem_workbench"
-                }
-                value={stationInput}
-                onChange={(event) => {
-                  setStationInput(event.target.value);
-                  setStationError("");
-                }}
-                onKeyDown={(event) => {
-                  if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
-                  event.preventDefault();
-                  addStation();
-                }}
-              />
-              <button
-                type="button"
-                className="action"
-                disabled={!stationInput.trim()}
-                onClick={addStation}
-              >
-                <Plus size={14} />
-                添加标签
-              </button>
-            </div>
-            {stationError && (
-              <p role="alert" className="text-xs text-amber-300">
-                {stationError}
-              </p>
-            )}
-            <p className="text-xs leading-relaxed text-zinc-400">
-              {furnace
-                ? "自定义熔炉需由模组实现熔炼逻辑，请填写它能识别的配方标签。"
-                : "自定义工作台按 crafting_tags 匹配配方。多个工作台可以共用同一标签。"}
-            </p>
-          </fieldset>
-          <div className="flex gap-2">
-            <label className="grid min-w-0 flex-1 gap-1.5 text-xs text-zinc-400">
-              产物 ID
-              <input
-                className="control w-full font-mono"
-                autoCapitalize="off"
-                placeholder="minecraft:torch"
-                value={recipe.output}
-                onFocus={() => setActive(9)}
-                onChange={(e) => change({ output: e.target.value.trim() })}
-              />
-            </label>
-            {!furnace && (
-              <label className="grid w-20 gap-1.5 text-xs text-zinc-400">
-                数量
+                    <option value="item">物品</option>
+                    <option value="tag">标签 tag</option>
+                  </select>
+                )}
                 <input
-                  className="control w-full"
-                  type="number"
-                  min={1}
-                  max={64}
-                  value={recipe.count || ""}
-                  onChange={(e) => change({ count: Number(e.target.value) })}
+                  className="control min-w-0 flex-1 font-mono"
+                  aria-label={slotLabel(active) + " ID"}
+                  placeholder={
+                    slots[active]?.startsWith("#")
+                      ? "minecraft:planks"
+                      : kind === "brewing_mix" && active === 0
+                        ? "minecraft:potion_type:awkward"
+                        : "minecraft:stone"
+                  }
+                  value={slots[active]?.replace(/^#/, "") ?? ""}
+                  onChange={(e) => {
+                    const next = slots.slice();
+                    next[active] =
+                      (slots[active]?.startsWith("#") ? "#" : "") + e.target.value.trim();
+                    change({ slots: next });
+                  }}
                 />
-              </label>
+              </div>
             )}
           </div>
+          {crafting || furnace ? (
+            <fieldset className="grid min-w-0 gap-2">
+              <legend className="mb-2 text-xs text-zinc-400">适用工作站 · 可多选</legend>
+              <div className="flex max-h-44 flex-wrap gap-1 overflow-y-auto">
+                {Array.from(stationOptions, ([tag, label]) => {
+                  const selected = recipe.stations.includes(tag);
+                  return (
+                    <button
+                      key={tag}
+                      type="button"
+                      title={tag}
+                      aria-pressed={selected}
+                      className="action max-w-full flex-wrap break-all px-2 text-xs"
+                      onClick={() => {
+                        setStationError("");
+                        change({
+                          stations: selected
+                            ? recipe.stations.filter((t) => t !== tag)
+                            : [...recipe.stations, tag],
+                        });
+                      }}
+                    >
+                      {label}
+                      {label !== tag && !vanillaTags.has(tag) && (
+                        <code className="text-[11px] opacity-75">{tag}</code>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="flex gap-2">
+                <input
+                  className="control min-w-0 flex-1 font-mono text-xs"
+                  aria-label="自定义工作站标签"
+                  placeholder={
+                    furnace ? "熔炼标签，例如 alloy_furnace" : "合成标签，例如 gem_workbench"
+                  }
+                  value={stationInput}
+                  onChange={(event) => {
+                    setStationInput(event.target.value);
+                    setStationError("");
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+                    event.preventDefault();
+                    addStation();
+                  }}
+                />
+                <button
+                  type="button"
+                  className="action"
+                  disabled={!stationInput.trim()}
+                  onClick={addStation}
+                >
+                  <Plus size={14} />
+                  添加标签
+                </button>
+              </div>
+              {stationError && (
+                <p role="alert" className="text-xs text-amber-300">
+                  {stationError}
+                </p>
+              )}
+              <p className="text-xs leading-relaxed text-zinc-400">
+                {furnace
+                  ? "自定义熔炉需由模组实现熔炼逻辑，请填写它能识别的配方标签。"
+                  : "自定义工作台按 crafting_tags 匹配配方。多个工作台可以共用同一标签。"}
+              </p>
+            </fieldset>
+          ) : (
+            <p className="text-xs text-zinc-400">工作站 · {recipe.stations.join("、")}</p>
+          )}
+          {!trim && (
+            <div className="flex gap-2">
+              <label className="grid min-w-0 flex-1 gap-1.5 text-xs text-zinc-400">
+                产物 ID
+                <input
+                  className="control w-full font-mono"
+                  autoCapitalize="off"
+                  placeholder={
+                    kind === "brewing_mix" ? "minecraft:potion_type:strength" : "minecraft:torch"
+                  }
+                  value={recipe.output}
+                  onFocus={() => setActive(9)}
+                  onChange={(e) => change({ output: e.target.value.trim() })}
+                />
+              </label>
+              {crafting && (
+                <label className="grid w-20 gap-1.5 text-xs text-zinc-400">
+                  数量
+                  <input
+                    className="control w-full"
+                    type="number"
+                    min={1}
+                    max={64}
+                    value={recipe.count || ""}
+                    onChange={(e) => change({ count: Number(e.target.value) })}
+                  />
+                </label>
+              )}
+            </div>
+          )}
+          {crafting && (
+            <div className="space-y-2">
+              {extras.map((item, i) => {
+                function patch(fields: Partial<typeof item>) {
+                  change({
+                    extraResults: extras.map((v, j) => (i === j ? { ...v, ...fields } : v)),
+                  });
+                }
+                return (
+                  <div className="flex gap-2" key={i}>
+                    <input
+                      className="control min-w-0 flex-1"
+                      placeholder="附加产物 ID"
+                      aria-label={"产物 " + (i + 2)}
+                      value={item.item}
+                      onChange={(e) => patch({ item: e.target.value.trim() })}
+                    />
+                    <input
+                      type="number"
+                      className="control w-20"
+                      aria-label={"产物数量 " + (i + 2)}
+                      min={1}
+                      max={64}
+                      value={item.count ?? 1}
+                      onChange={(e) => patch({ count: Number(e.target.value) })}
+                    />
+                    <button
+                      type="button"
+                      className="action danger"
+                      onClick={() => change({ extraResults: extras.filter((_, j) => i !== j) })}
+                    >
+                      移除
+                    </button>
+                  </div>
+                );
+              })}
+              <button
+                type="button"
+                className="action ghost-outline"
+                onClick={() => change({ extraResults: [...extras, { item: "", count: 1 }] })}
+              >
+                ＋ 添加产物
+              </button>
+            </div>
+          )}
+          {(crafting || furnace || rules.length > 0) && (
+            <div className="space-y-2">
+              <h3 className="text-sm">配方解锁 · unlock</h3>
+              {rules.map((rule, i) => {
+                const key = "context" in rule ? "context" : "tag" in rule ? "tag" : "item";
+                const replace = (r: typeof rule) =>
+                  setRules(rules.map((entry, j) => (j === i ? r : entry)));
+                return (
+                  <div className="flex gap-2" key={i}>
+                    <select
+                      aria-label="解锁类型"
+                      className="control"
+                      value={key}
+                      onChange={(e) =>
+                        replace({
+                          [e.target.value]: e.target.value === "context" ? "AlwaysUnlocked" : "",
+                        })
+                      }
+                    >
+                      <option value="item">物品</option>
+                      <option value="tag">标签</option>
+                      <option value="context">情境</option>
+                    </select>
+                    <input
+                      className="control min-w-0 flex-1"
+                      aria-label="解锁条件"
+                      list={key === "context" ? "recipe-contexts" : undefined}
+                      value={String(rule[key] ?? "")}
+                      placeholder={key === "tag" ? "minecraft:planks" : "minecraft:stick"}
+                      onChange={(e) => replace({ ...rule, [key]: e.target.value.trim() })}
+                    />
+                    <button
+                      className="action danger"
+                      type="button"
+                      onClick={() => setRules(rules.filter((_, j) => i !== j))}
+                    >
+                      移除
+                    </button>
+                  </div>
+                );
+              })}
+              <datalist id="recipe-contexts">
+                {["AlwaysUnlocked", "PlayerInWater", "PlayerHasManyItems", "None"].map((v) => (
+                  <option key={v}>{v}</option>
+                ))}
+              </datalist>
+              <button
+                type="button"
+                className="action ghost-outline"
+                onClick={() => setRules([...rules, { item: "" }])}
+              >
+                ＋ 添加解锁条件
+              </button>
+            </div>
+          )}
           <button
             className="action px-0 text-xs"
             type="button"
@@ -487,9 +702,7 @@ export function RecipeEditor({ initial, path, output, onClose, onSaved }: Props)
           <div className="flex flex-wrap items-center justify-between gap-1">
             <h3 className="font-medium">
               物品选择{" "}
-              <span className="ml-1 text-xs text-zinc-400">
-                点击填入{active === 9 ? "产物" : "材料 " + (active + 1)}
-              </span>
+              <span className="ml-1 text-xs text-zinc-400">点击填入{slotLabel(active)}</span>
             </h3>
             {!path && (
               <VanillaButton

@@ -5,12 +5,19 @@ export const recipeKinds = {
   shaped: "minecraft:recipe_shaped",
   shapeless: "minecraft:recipe_shapeless",
   furnace: "minecraft:recipe_furnace",
+  brewing_mix: "minecraft:recipe_brewing_mix",
+  brewing_container: "minecraft:recipe_brewing_container",
+  smithing_transform: "minecraft:recipe_smithing_transform",
+  smithing_trim: "minecraft:recipe_smithing_trim",
 } as const;
 export type RecipeKind = keyof typeof recipeKinds;
 export interface Recipe {
   kind: RecipeKind;
   identifier: string;
+  /** A leading # represents a tag in the editor only. */
   slots: string[];
+  extraResults?: (JsonObject & { item: string; count?: number })[];
+  unlock?: JsonObject[] | JsonObject;
   output: string;
   count: number;
   stations: string[];
@@ -22,6 +29,8 @@ export interface RecipeStation {
 }
 
 export function defaultStation(kind: RecipeKind) {
+  if (kind.startsWith("brewing_")) return "brewing_stand";
+  if (kind.startsWith("smithing_")) return "smithing_table";
   return kind === "furnace" ? "furnace" : "crafting_table";
 }
 
@@ -82,7 +91,10 @@ export function listRecipeStations(vfs: VirtualFileSystem, kind: RecipeKind): Re
           tags = station.furnace_tags ?? station.smelting_tags;
           if (tags === undefined && key.split(":").at(-1)?.endsWith("furnace"))
             tags = station.recipe_tags;
-        } else if (key === "minecraft:crafting_table" || !key.startsWith("minecraft:")) {
+        } else if (
+          (kind === "shaped" || kind === "shapeless") &&
+          (key === "minecraft:crafting_table" || !key.startsWith("minecraft:"))
+        ) {
           tags = station.crafting_tags;
         }
         if (!Array.isArray(tags)) continue;
@@ -123,17 +135,58 @@ type JsonObject = Record<string, unknown>;
 function object(value: unknown): value is JsonObject {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
-function simpleItem(value: unknown, allowCount = false) {
-  if (
-    !object(value) ||
-    typeof value.item !== "string" ||
-    Object.keys(value).some((k) => k !== "item" && !(allowCount && k === "count"))
-  )
-    throw new Error("包含标签、数据值或特殊材料，请用 JSON 编辑。");
-  const count = value.count ?? 1;
-  if (typeof count !== "number" || !Number.isInteger(count) || count < 1 || count > 64)
+export const recipeInputs: Record<RecipeKind, string[]> = {
+  shaped: [],
+  shapeless: [],
+  furnace: ["input"],
+  brewing_mix: ["input", "reagent"],
+  brewing_container: ["input", "reagent"],
+  smithing_transform: ["template", "base", "addition"],
+  smithing_trim: ["template", "base", "addition"],
+};
+function itemId(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (object(value)) {
+    if (typeof value.tag === "string") return "#" + value.tag;
+    if (typeof value.item === "string") return value.item;
+  }
+  throw new Error("材料或产物缺少物品 ID 或标签。");
+}
+function quantity(value: unknown) {
+  const n = object(value) ? (value.count ?? 1) : 1;
+  if (typeof n !== "number" || !Number.isInteger(n) || n < 1 || n > 64)
     throw new Error("物品数量无效。");
-  return { item: value.item, count };
+  return n;
+}
+function readInputs(body: JsonObject, kind: RecipeKind) {
+  const inputs = Array<unknown>(9).fill(undefined);
+  if (kind === "shaped") {
+    const { pattern, key } = body;
+    if (!Array.isArray(pattern) || !object(key) || pattern.length > 3)
+      throw new Error("无效的合成图案。");
+    pattern.forEach((row, y) => {
+      if (typeof row !== "string" || row.length > 3) throw new Error("合成图案超出九宫格。");
+      for (let x = 0; x < row.length; x++) {
+        const symbol = row.charAt(x);
+        if (symbol !== " ") {
+          if (!Object.hasOwn(key, symbol)) throw new Error("合成图案缺少材料 " + symbol);
+          inputs[y * 3 + x] = key[symbol];
+        }
+      }
+    });
+  } else if (kind === "shapeless") {
+    if (!Array.isArray(body.ingredients)) throw new Error("无效的材料列表。");
+    let i = 0;
+    for (const ingredient of body.ingredients) {
+      const count = quantity(ingredient);
+      if (i + count > 9) throw new Error("材料超过九格，请用 JSON 编辑。");
+      for (let n = 0; n < count; n++) inputs[i++] = ingredient;
+    }
+  } else
+    recipeInputs[kind].forEach((key, i) => {
+      inputs[i] = body[key];
+    });
+  return inputs;
 }
 
 export function readRecipe(raw: string): Recipe {
@@ -154,42 +207,25 @@ export function readRecipe(raw: string): Recipe {
   recipe.kind = kind;
   recipe.identifier = body.description.identifier;
   recipe.stations = body.tags;
-  if (kind === "furnace") {
-    if (typeof body.input !== "string" || typeof body.output !== "string")
-      throw new Error("复杂熔炼配方请用 JSON 编辑。");
-    recipe.slots[0] = body.input;
-    recipe.output = body.output;
-    return recipe;
-  }
-  const result = simpleItem(body.result, true);
-  recipe.output = result.item;
-  recipe.count = result.count;
-  if (kind === "shaped") {
-    const { pattern, key } = body;
-    if (!Array.isArray(pattern) || !object(key) || pattern.length > 3)
-      throw new Error("无效的合成图案。");
-    pattern.forEach((row, y) => {
-      if (typeof row !== "string" || row.length > 3) throw new Error("合成图案超出九宫格。");
-      for (let x = 0; x < row.length; x++) {
-        const symbol = row.charAt(x);
-        if (symbol !== " ") recipe.slots[y * 3 + x] = simpleItem(key[symbol]).item;
-      }
-    });
-  } else {
-    if (!Array.isArray(body.ingredients)) throw new Error("无效的材料列表。");
-    let i = 0;
-    for (const ingredient of body.ingredients) {
-      const { item, count } = simpleItem(ingredient, true);
-      if (i + count > 9) throw new Error("材料超过九格，请用 JSON 编辑。");
-      for (let n = 0; n < count; n++) recipe.slots[i++] = item;
-    }
+  recipe.slots = readInputs(body, kind).map((v) => (v === undefined ? "" : itemId(v)));
+  if ((Array.isArray(body.unlock) && body.unlock.every(object)) || object(body.unlock))
+    recipe.unlock = body.unlock;
+  if (kind !== "smithing_trim") {
+    const value = kind === "furnace" || kind.startsWith("brewing_") ? body.output : body.result;
+    const results = Array.isArray(value) ? value : [value];
+    recipe.output = itemId(results[0]);
+    recipe.count = quantity(results[0]);
+    if (results.length > 1)
+      recipe.extraResults = results
+        .slice(1)
+        .map((v) => ({ ...(object(v) ? v : {}), item: itemId(v) }));
   }
   return recipe;
 }
 
-function shapedPattern(slots: string[]) {
+function shapedPattern(slots: (JsonObject | undefined)[]) {
   const symbols = new Map<string, string>();
-  const key: Record<string, { item: string }> = {};
+  const key: Record<string, JsonObject> = {};
   let left = 2,
     right = 0,
     top = 2,
@@ -200,9 +236,10 @@ function shapedPattern(slots: string[]) {
     right = Math.max(right, i % 3);
     top = Math.min(top, Math.floor(i / 3));
     bottom = Math.max(bottom, Math.floor(i / 3));
-    const symbol = symbols.get(item) ?? String.fromCharCode(65 + symbols.size);
-    symbols.set(item, symbol);
-    key[symbol] = { item };
+    const token = JSON.stringify(item);
+    const symbol = symbols.get(token) ?? String.fromCharCode(65 + symbols.size);
+    symbols.set(token, symbol);
+    key[symbol] = item;
     return symbol;
   });
   const pattern = [];
@@ -220,13 +257,52 @@ export function recipeDocument(recipe: Recipe, original?: string) {
   const body = (file[type] ?? {}) as JsonObject;
   body.description = { ...(body.description as JsonObject), identifier };
   body.tags = stations;
-  if (kind === "furnace") {
-    Object.assign(body, { input: slots[0], output });
+  const prev = file[type] ? readInputs(body, kind) : [];
+  const crafting = kind === "shaped" || kind === "shapeless";
+  const changes = slots.map((id, i) => {
+    const source = prev[i];
+    if (!id) return undefined;
+    const entry: JsonObject =
+      source !== undefined && itemId(source) === id && object(source)
+        ? { ...source }
+        : id.startsWith("#")
+          ? { tag: id.slice(1) }
+          : { item: id };
+    if (kind === "shapeless") delete entry.count;
+    return entry;
+  });
+  if (crafting) {
+    // Preserve original pattern symbols and grouped counts for unrelated edits.
+    if (
+      !file[type] ||
+      slots.some((id, i) => id !== (prev[i] === undefined ? "" : itemId(prev[i])))
+    ) {
+      if (kind === "shaped") Object.assign(body, shapedPattern(changes));
+      else body.ingredients = changes.filter(Boolean);
+    }
   } else {
-    if (kind === "shaped") Object.assign(body, shapedPattern(slots));
-    else body.ingredients = slots.filter(Boolean).map((item) => ({ item }));
-    body.result = { item: output, count };
+    recipeInputs[kind].forEach((key, i) => {
+      const value = changes[i];
+      body[key] = value && ("tag" in value || object(prev[i])) ? value : slots[i];
+    });
   }
+  if (kind !== "smithing_trim") {
+    const key = kind === "furnace" || kind.startsWith("brewing_") ? "output" : "result";
+    const existing = body[key];
+    const first = Array.isArray(existing) ? existing[0] : existing;
+    const item: JsonObject = { ...(object(first) ? first : {}), item: output };
+    if (count !== 1 || (object(first) && "count" in first) || (crafting && first === undefined))
+      item.count = count;
+    const primary =
+      object(first) || count !== 1 || (crafting && first === undefined) ? item : output;
+    body[key] =
+      Array.isArray(existing) || recipe.extraResults?.length
+        ? [primary, ...(recipe.extraResults ?? [])]
+        : primary;
+  }
+  if (recipe.unlock !== undefined) body.unlock = recipe.unlock;
+  else if (object(body.unlock) || (Array.isArray(body.unlock) && body.unlock.every(object)))
+    delete body.unlock;
   file[type] = body;
   return file;
 }
@@ -241,10 +317,42 @@ export function writeRecipe(
   const { identifier, kind, slots, output, count, stations } = recipe;
   if (!/^[a-z0-9_.-]+:[a-z0-9_.-]+$/.test(identifier))
     throw new Error("请填写配方 ID，例如 myteam:ruby_sword。");
-  if (!recipeItemId.test(output)) throw new Error("请选择产物或填写有效的物品 ID。");
-  const inputs = kind === "furnace" ? slots.slice(0, 1) : slots.filter(Boolean);
-  if (!inputs.length || inputs.some((id) => !recipeItemId.test(id)))
-    throw new Error("请放入有效的合成材料。");
+  const brewing = kind === "brewing_mix";
+  const idOk = (id: string, potion = false) =>
+    recipeItemId.test(id) ||
+    /^[a-z0-9_./-]+$/.test(id) ||
+    (potion && /^minecraft:potion_type:[a-z0-9_.-]+$/.test(id));
+  const crafting = kind === "shaped" || kind === "shapeless";
+  if (kind !== "smithing_trim" && !idOk(output, brewing))
+    throw new Error("请选择产物或填写有效的物品 ID。");
+  const inputs = crafting
+    ? slots.filter(Boolean)
+    : recipeInputs[kind].map((_, i) => slots[i] ?? "");
+  if (
+    !inputs.length ||
+    inputs.some((id, i) =>
+      id.startsWith("#")
+        ? !(crafting || kind === "smithing_trim" || kind === "furnace") ||
+          !recipeItemId.test(id.slice(1))
+        : !idOk(id, brewing && i === 0),
+    )
+  )
+    throw new Error("请填全有效的原料或标签。");
+  for (const result of recipe.extraResults ?? []) {
+    if (!idOk(result.item)) throw new Error("请填写有效的附加产物 ID。");
+    quantity(result);
+  }
+  const unlock = recipe.unlock;
+  for (const rule of Array.isArray(unlock) ? unlock : unlock ? [unlock] : []) {
+    if (
+      typeof rule.context === "string"
+        ? !rule.context.trim()
+        : typeof rule.tag === "string"
+          ? !recipeItemId.test(rule.tag)
+          : typeof rule.item !== "string" || !idOk(rule.item)
+    )
+      throw new Error("请填全解锁条件。");
+  }
   if (!stations.some((tag) => tag !== "deprecated")) throw new Error("请至少选择一种工作站。");
   if (stations.some((tag) => !tag.trim() || tag !== tag.trim()))
     throw new Error("工作站标签不能为空或含首尾空格。");

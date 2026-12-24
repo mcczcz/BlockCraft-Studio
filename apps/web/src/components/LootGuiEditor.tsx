@@ -3,6 +3,8 @@ import { useMemo } from "react";
 import { useProjectStore } from "../store/projectStore.js";
 import { useVanilla } from "../vanilla.js";
 import type { Navigate } from "../workspace.js";
+import { JsonField } from "./ComponentOptions.js";
+import { RowActions } from "./DefinitionControls.js";
 import { Field, NumberField } from "./DefinitionForm.js";
 import { type Row, isRow, linkedBlocks, newPool, rows, str, tablePaths } from "./blockLoot.js";
 
@@ -16,7 +18,15 @@ function RangeField({
   label,
   value,
   change,
-}: { label: string; value: unknown; change: (v: unknown) => void }) {
+  decimal = false,
+  maxValue,
+}: {
+  label: string;
+  value: unknown;
+  change: (v: unknown) => void;
+  decimal?: boolean;
+  maxValue?: number;
+}) {
   const range = isRow(value) && typeof value.min === "number" && typeof value.max === "number";
   if (!range && typeof value !== "number")
     return <p className="text-xs text-amber-300">{label}使用特殊格式，请在 JSON 中编辑。</p>;
@@ -37,12 +47,16 @@ function RangeField({
       <NumberField
         label={range ? "最小值" : label + "数值"}
         value={min}
+        step={decimal ? "any" : 1}
+        max={maxValue}
         onChange={(n) => change(range ? { ...value, min: n, max: Math.max(n, max) } : n)}
       />
       {range && (
         <NumberField
           label="最大值"
           value={max}
+          step={decimal ? "any" : 1}
+          max={maxValue}
           min={min}
           onChange={(n) => change({ ...value, max: n })}
         />
@@ -51,38 +65,157 @@ function RangeField({
   );
 }
 
-function Chance({ row, change }: { row: Row; change: (v: Row) => void }) {
-  const conditions = row.conditions ?? [];
-  if (!rows(conditions)) return <p className="text-xs text-amber-300">请在 JSON 中编辑条件。</p>;
-  const index = conditions.findIndex((c) => c.condition === "random_chance");
-  const chance = conditions[index]?.chance;
-  const other = conditions.filter((_, i) => i !== index);
-  const setChance = (n: number) => {
-    const next = replace(
-      conditions,
-      index,
-      n === 100 ? undefined : { ...conditions[index], condition: "random_chance", chance: n / 100 },
-    );
-    change({ ...row, conditions: next.length ? next : undefined });
-  };
+const conditions: Record<string, [string, Row]> = {
+  random_chance: ["随机概率", { chance: 0.5 }],
+  random_chance_with_looting: ["抢夺概率", { chance: 0.1, looting_multiplier: 0.05 }],
+  killed_by_player: ["玩家击杀", {}],
+  killed_by_player_or_pets: ["玩家或宠物击杀", {}],
+  killed_by_entity: ["指定实体击杀", { entity_type: "minecraft:skeleton" }],
+  entity_killed: ["击杀指定实体", { entity_type: "minecraft:zombie" }],
+  match_tool: ["匹配工具", { item: "minecraft:iron_pickaxe" }],
+  has_variant: ["匹配变种", { value: 0 }],
+  has_mark_variant: ["匹配标记变种", { value: 0 }],
+  random_difficulty_chance: ["难度概率", { default_chance: 0.5 }],
+  random_regional_difficulty_chance: ["区域难度概率", { max_chance: 0.5 }],
+};
+const functions: Record<string, [string, Row]> = {
+  set_count: ["设置数量", { count: 1 }],
+  set_data: ["设置数据值", { data: 0 }],
+  set_damage: ["设置耐久", { damage: 1 }],
+  set_name: ["设置名称", { name: "" }],
+  set_lore: ["物品描述", { lore: ["描述"] }],
+  looting_enchant: ["抢夺加成", { count: { min: 0, max: 1 } }],
+  enchant_randomly: ["随机附魔", { treasure: false }],
+  enchant_with_levels: ["等级附魔", { levels: { min: 1, max: 10 }, treasure: false }],
+  specific_enchants: ["指定附魔", { enchants: [{ id: "sharpness", level: 1 }] }],
+  furnace_smelt: ["熔炼", {}],
+  explosion_decay: ["爆炸衰减", {}],
+};
+const fieldLabels: Record<string, string> = {
+  chance: "触发概率",
+  default_chance: "默认概率",
+  max_chance: "最大概率",
+  looting_multiplier: "抢夺倍率",
+  value: "变种值",
+  entity_type: "实体 ID",
+  item: "工具 ID",
+  name: "名称",
+  treasure: "允许宝藏附魔",
+  count: "掉落数量",
+  data: "数据值",
+  levels: "附魔等级",
+  damage: "耐久比例",
+};
+function Rules({
+  row,
+  change,
+  field,
+}: { row: Row; change: (next: Row) => void; field: "conditions" | "functions" }) {
+  const list = row[field] ?? [];
+  const condition = field === "conditions";
+  const label = condition ? "条件" : "函数";
+  const key = condition ? "condition" : "function";
+  const options = condition ? conditions : functions;
+  if (!rows(list))
+    return <JsonField label={label} value={list} change={(v) => change({ ...row, [field]: v })} />;
+  const set = (next: Row[]) => change({ ...row, [field]: next.length ? next : undefined });
   return (
     <div className="space-y-2">
-      {index < 0 || typeof chance === "number" ? (
-        <NumberField
-          label="触发概率（%）"
-          value={typeof chance === "number" ? Number((chance * 100).toFixed(6)) : 100}
-          max={100}
-          step="any"
-          onChange={setChance}
-        />
-      ) : (
-        <p className="text-xs text-amber-300">请在 JSON 中编辑概率。</p>
-      )}
-      {!!other.length && (
-        <p className="break-all text-xs text-zinc-400">
-          保留其他条件 · {other.map((c) => str(c.condition)).join("、")}
-        </p>
-      )}
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <span>
+          {label} · {list.length}
+        </span>
+        <select
+          value=""
+          className="control min-w-0 flex-1"
+          aria-label={"添加" + label}
+          onChange={(e) => {
+            const id = e.target.value;
+            set([...list, { [key]: id, ...options[id]![1] }]);
+          }}
+        >
+          <option disabled value="">
+            ＋ 添加{label}
+          </option>
+          {Object.entries(options).map(([id, [name]]) => (
+            <option key={id} value={id}>
+              {name} · {id}
+            </option>
+          ))}
+        </select>
+      </div>
+      {list.map((rule, i) => {
+        const id = str(rule[key]);
+        const update = (next: Row) => set(replace(list, i, next));
+        return (
+          <div key={i} className="space-y-2 rounded-lg border border-ink/10 p-2">
+            <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
+              <span className="break-all">
+                {options[id]?.[0]} · {id}
+              </span>
+              <RowActions items={list} index={i} label={label + (i + 1)} change={set} />
+            </div>
+            {Object.entries(rule).map(([k, v]) => {
+              if (k === key) return null;
+              const name = fieldLabels[k] ?? k;
+              const patch = (value: unknown) => update({ ...rule, [k]: value });
+              if (["count", "data", "levels", "damage"].includes(k))
+                return (
+                  <RangeField
+                    key={k}
+                    label={name}
+                    value={v}
+                    change={patch}
+                    decimal={k === "damage" || id === "looting_enchant"}
+                    maxValue={k === "damage" ? 1 : undefined}
+                  />
+                );
+              if (typeof v === "number") {
+                const percent = k.endsWith("chance");
+                return (
+                  <NumberField
+                    key={k}
+                    label={name + (percent ? "（%）" : "")}
+                    step="any"
+                    max={percent ? 100 : undefined}
+                    value={percent ? Number((v * 100).toFixed(8)) : v}
+                    onChange={(n) => patch(percent ? n / 100 : n)}
+                  />
+                );
+              }
+              if (typeof v === "boolean")
+                return (
+                  <label key={k} className="flex gap-2 text-sm">
+                    <input type="checkbox" checked={v} onChange={(e) => patch(e.target.checked)} />
+                    {name}
+                  </label>
+                );
+              if (typeof v === "string")
+                return (
+                  <Field key={k} label={name}>
+                    <input
+                      className="control"
+                      list={k === "item" ? "drop-items" : undefined}
+                      value={v}
+                      onChange={(e) => patch(e.target.value)}
+                    />
+                  </Field>
+                );
+              return <JsonField key={k} label={name} value={v} change={patch} />;
+            })}
+            <details>
+              <summary className="cursor-pointer text-xs text-zinc-400">完整{label}参数</summary>
+              <JsonField
+                label={label}
+                value={rule}
+                change={(v) => {
+                  if (isRow(v) && str(v[key])) update(v);
+                }}
+              />
+            </details>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -96,24 +229,12 @@ function Entry({
   path,
 }: { entry: Row; total: number; change: (entry: Row) => void; remove: () => void; path: string }) {
   const type = str(entry.type);
-  const functions = entry.functions ?? [];
-  const list = rows(functions) ? functions : [];
-  const index = list.findIndex((fn) => fn.function === "set_count");
-  const count = list[index];
-  const other = list.filter((_, i) => i !== index);
   const weight = Number(entry.weight ?? 1);
-  function setCount(value: unknown) {
-    const next = replace(list, index, { ...count, function: "set_count", count: value });
-    change({ ...entry, functions: next });
-  }
   function setType(next: string) {
-    const oldCount = type === "item" && count;
-    const kept = oldCount ? other : functions;
     change({
       ...entry,
       type: next,
       name: next === "item" ? "minecraft:stone" : next === "loot_table" ? "" : undefined,
-      functions: Array.isArray(kept) && !kept.length ? undefined : kept,
     });
   }
   return (
@@ -181,17 +302,11 @@ function Entry({
           value={weight}
           onChange={(n) => change({ ...entry, weight: n })}
         />
-        <Chance row={entry} change={change} />
       </div>
-      {type === "item" && rows(functions) && (
-        <RangeField label="掉落数量" value={count?.count ?? 1} change={setCount} />
+      <Rules field="conditions" row={entry} change={change} />
+      {(type === "item" || entry.functions !== undefined) && (
+        <Rules field="functions" row={entry} change={change} />
       )}
-      {!!other.length && (
-        <p className="break-all text-xs text-zinc-400">
-          保留其他函数 · {other.map((fn) => str(fn.function)).join("、")}
-        </p>
-      )}
-      {!rows(functions) && <p className="text-xs text-amber-300">请在 JSON 中编辑掉落函数。</p>}
     </div>
   );
 }
@@ -338,7 +453,10 @@ export function LootGuiEditor({
                 value={pool.rolls ?? 1}
                 change={(rolls) => change({ ...pool, rolls })}
               />
-              <Chance row={pool} change={change} />
+              <Rules field="conditions" row={pool} change={change} />
+              {pool.functions !== undefined && (
+                <Rules field="functions" row={pool} change={change} />
+              )}
               <div className="flex items-center justify-between border-t border-ink/8 pt-3">
                 <h4 className="text-sm font-medium">掉落条目 · {entries.length}</h4>
                 <button

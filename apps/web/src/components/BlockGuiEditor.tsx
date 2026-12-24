@@ -3,7 +3,8 @@ import { useState } from "react";
 import { useProjectStore } from "../store/projectStore.js";
 import type { Navigate } from "../workspace.js";
 import { BlockTexture } from "./BlockTexture.js";
-import { ComponentOptions } from "./ComponentOptions.js";
+import { BlockVariants } from "./BlockVariants.js";
+import { ComponentOptions, JsonField } from "./ComponentOptions.js";
 import { blockCatalog } from "./blockCatalog.js";
 import { CreateDefinition, Field, NumberField } from "./DefinitionForm.js";
 import { Panel } from "./Panel.js";
@@ -77,6 +78,71 @@ function ComponentField({
   code,
 }: { id: string; value: unknown; change: (v: unknown) => void; code: () => void }) {
   const spec = catalog[id];
+  if (id === "minecraft:collision_box" || id === "minecraft:selection_box") {
+    const collision = id === "minecraft:collision_box";
+    const bounds = isRow(value) && ("min" in value || "max" in value);
+    if ((typeof value !== "boolean" && !isRow(value)) || (isRow(value) && "shape" in value))
+      return <JsonField label={spec!.label} value={value} change={change} />;
+    const first = bounds ? "min" : "origin",
+      second = bounds ? "max" : "size";
+    const low = bounds ? [0, 0, 0] : [-8, 0, -8],
+      high = bounds ? [16, 24, 16] : [8, 16, 8];
+    const start = Array.isArray(obj(value)[first]) ? (obj(value)[first] as number[]) : low;
+    const end = Array.isArray(obj(value)[second])
+      ? (obj(value)[second] as number[])
+      : bounds
+        ? high
+        : [16, 16, 16];
+    return (
+      <div className="space-y-2">
+        <select
+          aria-label={spec!.label}
+          className="control w-full"
+          value={isRow(value) ? first : String(value)}
+          onChange={(e) =>
+            change(
+              e.target.value === "origin"
+                ? { origin: [-8, 0, -8], size: [16, 16, 16] }
+                : e.target.value === "min"
+                  ? { min: [0, 0, 0], max: [16, 16, 16] }
+                  : e.target.value === "true",
+            )
+          }
+        >
+          <option value="true">完整方块</option>
+          <option value="false">关闭</option>
+          <option value="origin">自定义 · origin / size</option>
+          {collision && <option value="min">自定义 · min / max</option>}
+        </select>
+        {isRow(value) &&
+          [first, second].map((key, k) => (
+            <div className="grid grid-cols-3 gap-2" key={key}>
+              {["X", "Y", "Z"].map((axis, i) => {
+                const vector = k ? end : start;
+                return (
+                  <NumberField
+                    key={axis}
+                    label={key + " " + axis}
+                    value={vector[i]!}
+                    step="any"
+                    min={k ? (bounds ? start[i] : 0) : low[i]}
+                    max={k ? high[i]! - (bounds ? 0 : start[i]!) : high[i]}
+                    onChange={(n) => {
+                      const next = { ...value, [key]: vector.map((v, j) => (j === i ? n : v)) };
+                      if (!k)
+                        next[second] = end.map((v, j) =>
+                          j === i ? (bounds ? Math.max(n, v) : Math.min(high[i]! - n, v)) : v,
+                        );
+                      change(next);
+                    }}
+                  />
+                );
+              })}
+            </div>
+          ))}
+      </div>
+    );
+  }
   const definition = blockCatalog[id];
   if (definition && isRow(value))
     return <ComponentOptions id={id} spec={definition} value={value} change={change} block />;
@@ -314,6 +380,27 @@ export function BlockGuiEditor({
             <p className="text-xs text-zinc-400">绑定空表可让方块被破坏时不掉落物品。</p>
           )}
         </section>
+        <BlockVariants
+          body={body}
+          change={(patch) => save({ ...doc, "minecraft:block": { ...body, ...patch } })}
+          catalog={catalog}
+          field={(id, value, change) =>
+            catalog[id] ? (
+              <ComponentField
+                id={id}
+                value={value}
+                change={change}
+                code={() => navigate("blocks", "code")}
+              />
+            ) : typeof value === "string" ? (
+              <Field label={id}>
+                <input className="control" value={value} onChange={(e) => change(e.target.value)} />
+              </Field>
+            ) : (
+              <JsonField label={id} value={value} change={change} />
+            )
+          }
+        />
         <section className="surface">
           <div className="mb-3 flex items-center gap-2">
             <h2 className="font-semibold">方块组件</h2>

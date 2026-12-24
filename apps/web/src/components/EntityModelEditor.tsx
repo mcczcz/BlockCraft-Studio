@@ -597,6 +597,39 @@ function Editor({ files, close }: { files: Files; close: () => void }) {
                 value={(cube ?? bone).pivot ?? (cube ? center(cube) : zero)}
                 change={(pivot) => (cube ? editCube({ pivot }) : editBone({ pivot }))}
               />
+              <label className="grid gap-1 text-xs">
+                膨胀量 · inflate
+                <input
+                  type="number"
+                  className="control"
+                  step="any"
+                  placeholder={cube ? "继承骨骼 " + (bone.inflate ?? 0) : "默认 0"}
+                  value={(cube ?? bone).inflate ?? ""}
+                  onChange={(e) => {
+                    const inflate = e.target.value === "" ? undefined : e.target.valueAsNumber;
+                    if (cube) editCube({ inflate });
+                    else editBone({ inflate });
+                  }}
+                />
+              </label>
+              <label className="grid gap-1 text-xs">
+                镜像 UV · mirror
+                <select
+                  className="control"
+                  value={String((cube ?? bone).mirror ?? "")}
+                  onChange={(e) => {
+                    const mirror = e.target.value === "" ? undefined : e.target.value === "true";
+                    if (cube) editCube({ mirror });
+                    else editBone({ mirror });
+                  }}
+                >
+                  <option value="">
+                    {cube ? "继承骨骼（" + (bone.mirror ? "开" : "关") + "）" : "默认关闭"}
+                  </option>
+                  <option value="true">开启</option>
+                  <option value="false">关闭</option>
+                </select>
+              </label>
               {cube && (
                 <ModelUV
                   key={s.bone + "-" + s.cube}

@@ -1,6 +1,7 @@
 import { VirtualFileSystem, listTextures } from "@mc-studio/bedrock";
 import { Paintbrush } from "lucide-react";
-import { useRef, useState } from "react";
+import { importGeometry, modelFiles } from "./entityModel.js";
+import { useMemo, useRef, useState } from "react";
 import { useProjectStore } from "../store/projectStore.js";
 import { useVanilla } from "../vanilla.js";
 import { BlockCube, BlockPainter, blockImages } from "./BlockPainter.js";
@@ -54,6 +55,36 @@ export function BlockTexture({
   const angle = useRef({ x: -26, y: -34 });
   const geometry = components["minecraft:geometry"];
   const model = isRow(geometry) ? str(geometry.identifier) : str(geometry);
+  const models = useMemo(() => modelFiles(snapshot, "").models.filter((m) => m.id), [snapshot]);
+  function bindModel(identifier: string) {
+    return withComponents(doc, {
+      "minecraft:geometry": isRow(geometry) ? { ...geometry, identifier } : identifier,
+      ...(materials === undefined && {
+        "minecraft:material_instances": { "*": { texture: "stone", render_method: "opaque" } },
+      }),
+    });
+  }
+  async function uploadModel(file: File) {
+    try {
+      const content = await file.text();
+      const { models: incoming } = importGeometry(content);
+      const ids = incoming.map((g) => str(obj(g.description).identifier));
+      if (ids.some((id) => !id)) throw new Error("模型缺少 description.identifier。");
+      if (new Set(ids).size !== ids.length || models.some((m) => ids.includes(m.id)))
+        throw new Error("模型 ID 重复，请直接选择项目模型或先修改标识符。");
+      if (useProjectStore.getState().snapshot !== snapshot)
+        throw new Error("项目已更改，请重新导入。");
+      const target = "RP/models/blocks/" + file.name;
+      const vfs = VirtualFileSystem.fromSnapshot(snapshot);
+      if (vfs.has(target)) throw new Error("模型文件已存在，请更换文件名。");
+      vfs.writeText(target, content);
+      vfs.writeJson(path, bindModel(ids[0]!));
+      applySnapshot(vfs.toSnapshot());
+      setError("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
   const files = listTextures(VirtualFileSystem.fromSnapshot(snapshot));
   function patch(changes: Row) {
     return withComponents(doc, {
@@ -130,20 +161,43 @@ export function BlockTexture({
           )}
         </>
       )}
+      <Field label="绑定项目模型">
+        <select className="control" value={model} onChange={(e) => save(bindModel(e.target.value))}>
+          {!models.some((m) => m.id === model) && model !== "minecraft:geometry.full_block" && (
+            <option disabled value={model}>
+              {model || "请选择模型"}
+            </option>
+          )}
+          <option value="minecraft:geometry.full_block">完整方块</option>
+          {models.map((m) => (
+            <option key={m.path + m.index} value={m.id}>
+              {m.id} · {m.path}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <label className="action ghost-outline w-full cursor-pointer">
+        导入并绑定 .geo.json
+        <input
+          type="file"
+          className="sr-only"
+          accept=".geo.json,.json"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            if (file) void uploadModel(file);
+          }}
+        />
+      </label>
+      <p className="text-xs text-zinc-400">
+        多模型文件默认绑定第一个，可在上方切换。缺少材质时先用石头贴图。
+      </p>
       <Field label="几何模型 ID">
         <input
           className="control"
           value={model}
           placeholder="minecraft:geometry.full_block"
-          onChange={(e) =>
-            save(
-              withComponents(doc, {
-                "minecraft:geometry": isRow(geometry)
-                  ? { ...geometry, identifier: e.target.value }
-                  : e.target.value,
-              }),
-            )
-          }
+          onChange={(e) => save(bindModel(e.target.value))}
         />
       </Field>
       {(materials !== undefined && !isRow(materials)) || ("*" in faces && !isRow(faces["*"])) ? (

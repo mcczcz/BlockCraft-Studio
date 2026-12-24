@@ -5,13 +5,33 @@ import { type Files, type V3, type Bone } from "./entityModel.js";
 
 export const channels = ["rotation", "position", "scale"] as const;
 export type Channel = (typeof channels)[number];
-export type Frame = { time: number; value: V3 };
+export type Axis = number | string;
+export type Vector = [Axis, Axis, Axis];
+export type Frame = {
+  time: number;
+  value: Vector;
+  pre?: Vector;
+  mode?: "linear" | "catmullrom";
+  key?: string;
+  original?: unknown;
+  direct?: boolean;
+};
+export const eventKeys = ["particle_effects", "sound_effects", "timeline"] as const;
+export function eventTimes(clip: Clip) {
+  return eventKeys.flatMap((key) =>
+    Object.keys(obj(clip.settings?.[key])).map(Number).filter(Number.isFinite),
+  );
+}
 export type Track = Partial<Record<Channel, Frame[]>>;
 export type Pose = Record<string, Record<Channel, V3>>;
 export type Clip = {
   length: number;
   loop: boolean | "hold_on_last_frame";
   tracks: Record<string, Track>;
+  settings?: Row;
+  boneSettings?: Record<string, Row>;
+  originalLength?: number;
+  version?: unknown;
 };
 export const defaults: Record<Channel, V3> = {
   rotation: [0, 0, 0],
@@ -38,13 +58,30 @@ export type Draft = { clip: Clip; alias: string; trigger: Trigger; binding?: Bin
 
 export function evaluate(frames: Frame[] | undefined, channel: Channel, time: number): V3 {
   if (!frames?.length) return defaults[channel];
+  function numeric(v: Vector) {
+    return v.map((x, i) => (Number.isFinite(Number(x)) ? Number(x) : defaults[channel][i])) as V3;
+  }
   const i = frames.findIndex((f) => f.time >= time);
-  if (i < 0) return frames[frames.length - 1]!.value;
+  if (i < 0) return numeric(frames.at(-1)!.value);
   const b = frames[i]!;
-  if (!i || b.time === time) return b.value;
-  const a = frames[i - 1]!;
+  if (b.time === time) return numeric(b.value);
+  const end = numeric(b.pre ?? b.value);
+  if (!i) return end;
+  const a = frames[i - 1]!,
+    start = numeric(a.value);
   const t = (time - a.time) / (b.time - a.time);
-  return a.value.map((v, axis) => v + (b.value[axis]! - v) * t) as V3;
+  if (a.mode !== "catmullrom" && b.mode !== "catmullrom")
+    return start.map((v, j) => v + (end[j]! - v) * t) as V3;
+  const prev = numeric(frames[i - 2]?.value ?? a.value);
+  const next = numeric(frames[i + 1]?.pre ?? frames[i + 1]?.value ?? b.pre ?? b.value);
+  return start.map((p1, j) => {
+    const p0 = prev[j]!,
+      p2 = end[j]!,
+      p3 = next[j]!;
+    return (
+      p1 + 0.5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)))
+    );
+  }) as V3;
 }
 export function sample(clip: Clip, time: number): Pose {
   return Object.assign(
@@ -66,13 +103,19 @@ export function editFrame(
   name: string,
   channel: Channel,
   time: number,
-  value?: V3,
+  value?: Vector | Frame,
   old = time,
 ): Clip {
   const tracks = Object.assign(Object.create(null) as Record<string, Track>, clip.tracks);
   const track = { ...tracks[name] };
   const frames = (track[channel] ?? []).filter((f) => f.time !== old && f.time !== time);
-  if (value) frames.push({ time, value });
+  if (value) {
+    const previous = track[channel]?.find((f) => f.time === old);
+    const next = Array.isArray(value)
+      ? { ...previous, value, original: previous?.value === value ? previous.original : undefined }
+      : value;
+    frames.push({ ...next, time });
+  }
   if (frames.length) track[channel] = frames.sort((a, b) => a.time - b.time);
   else delete track[channel];
   if (Object.keys(track).length) tracks[name] = track;
@@ -112,51 +155,63 @@ export function templateClip(
     };
   return clip;
 }
-function asVector(value: unknown): V3 {
-  if (typeof value === "number" && Number.isFinite(value)) return [value, value, value];
-  if (Array.isArray(value) && value.length === 3 && value.every(Number.isFinite))
-    return value as V3;
-  throw new Error("此动画含表达式或特殊插值，请在文件中编辑。");
+function asVector(value: unknown): Vector {
+  const axis = (v: unknown) => typeof v === "string" || typeof v === "number";
+  if (typeof value === "number" || typeof value === "string") return [value, value, value];
+  if (Array.isArray(value) && value.length === 3 && value.every(axis)) return value as Vector;
+  if (isRow(value) && [value.x, value.y, value.z].every(axis))
+    return [value.x, value.y, value.z] as Vector;
+  throw new Error("关键帧应为数值、Molang 或三轴向量。");
 }
-export function decodeClip(raw: Row): Clip {
-  if (
-    !isRow(raw.bones) ||
-    raw.anim_time_update !== undefined ||
-    raw.blend_weight !== undefined ||
-    raw.override_previous_animation ||
-    (raw.loop !== undefined && typeof raw.loop !== "boolean" && raw.loop !== "hold_on_last_frame")
-  )
-    throw new Error("此动画包含自定义播放逻辑或缺少骨骼，请在文件中编辑。");
+export function decodeClip(raw: Row, version?: unknown): Clip {
   const tracks: Record<string, Track> = Object.create(null);
+  const boneSettings: Record<string, Row> = Object.create(null);
+  const { bones, ...settings } = raw;
+  if (bones !== undefined && !isRow(bones)) throw new Error("无效的骨骼轨道。");
   let end = 0;
-  for (const [name, source] of Object.entries(raw.bones)) {
-    if (!isRow(source) || Object.keys(source).some((k) => !channels.includes(k as Channel)))
-      throw new Error("此动画含特殊骨骼设置，请在文件中编辑。");
+  for (const key of eventKeys)
+    for (const t of Object.keys(obj(raw[key])))
+      if (Number.isFinite(Number(t))) end = Math.max(end, Number(t));
+  for (const [name, source] of Object.entries(obj(bones))) {
+    if (!isRow(source)) throw new Error("请检查骨骼 " + name + " 的动画配置。");
+    const extra = { ...source };
     const track: Track = {};
     for (const channel of channels) {
       const value = source[channel];
       if (value === undefined) continue;
-      const frames = isRow(value)
-        ? Object.entries(value)
-            .map(([key, v]) => {
-              const time = Number(key);
-              if (!key.trim() || !Number.isFinite(time) || time < 0)
-                throw new Error("关键帧时间无效。");
-              end = Math.max(end, time);
-              return { time, value: asVector(v) };
-            })
-            .sort((a, b) => a.time - b.time)
-        : [{ time: 0, value: asVector(value) }];
-      if (!frames.length || frames.some((f, i) => f.time === frames[i - 1]?.time))
-        throw new Error("轨道为空或存在重复时间。");
-      track[channel] = frames;
+      const direct = !isRow(value) || "pre" in value || "post" in value || "x" in value;
+      const entries = direct ? [["0", value] as const] : Object.entries(value);
+      if (!entries.length) continue;
+      track[channel] = entries
+        .map(([key, v]): Frame => {
+          const time = Number(key);
+          if (!key.trim() || !Number.isFinite(time) || time < 0)
+            throw new Error("关键帧时间无效。");
+          end = Math.max(end, time);
+          const data = obj(v);
+          return {
+            time,
+            key,
+            direct,
+            original: v,
+            value: asVector(data.post ?? data.pre ?? v),
+            pre: data.pre !== undefined ? asVector(data.pre) : undefined,
+            mode:
+              data.lerp_mode === "catmullrom" || data.lerp_mode === "linear"
+                ? data.lerp_mode
+                : undefined,
+          };
+        })
+        .sort((a, b) => a.time - b.time);
+      delete extra[channel];
     }
+    if (Object.keys(extra).length || !Object.keys(source).length) boneSettings[name] = extra;
     if (Object.keys(track).length) tracks[name] = track;
   }
-  const length = raw.animation_length ?? (end || 1);
-  if (typeof length !== "number" || !Number.isFinite(length) || length <= 0 || length < end)
-    throw new Error("动画时长无效或短于最后一帧。");
-  return { tracks, length, loop: raw.loop ?? false };
+  const length =
+    Math.max(end, typeof raw.animation_length === "number" ? raw.animation_length : 0) || 1;
+  const loop = raw.loop === "hold_on_last_frame" ? raw.loop : raw.loop === true;
+  return { tracks, length, loop, settings, boneSettings, originalLength: length, version };
 }
 export function readAnimations(content: string) {
   const errors: ParseError[] = [];
@@ -208,18 +263,42 @@ export function freeAlias(files: Files, stem: string) {
   return name;
 }
 export function encodeClip(clip: Clip, raw: Row = {}): Row {
-  const bones = Object.fromEntries(
-    Object.entries(clip.tracks).map(([name, track]) => [
-      name,
-      Object.fromEntries(
-        Object.entries(track).map(([channel, frames]) => [
-          channel,
-          Object.fromEntries(frames.map((f) => [String(f.time), f.value])),
-        ]),
-      ),
-    ]),
-  );
-  return { ...raw, animation_length: clip.length, loop: clip.loop, bones };
+  const bones = Object.assign(Object.create(null) as Row, clip.boneSettings ?? {});
+  function encodeFrame(f: Frame, direct = false) {
+    // Scalar shorthand is valid on a channel. Timed samples use vectors.
+    if (
+      f.original !== undefined &&
+      (direct || !f.direct || isRow(f.original) || Array.isArray(f.original))
+    )
+      return f.original;
+    if (!f.mode && !f.pre) return f.value;
+    return { ...(f.mode && { lerp_mode: f.mode }), ...(f.pre && { pre: f.pre }), post: f.value };
+  }
+  for (const [name, track] of Object.entries(clip.tracks)) {
+    const bone = { ...obj(bones[name]) };
+    for (const [channel, frames] of Object.entries(track)) {
+      const first = frames[0]!;
+      bone[channel] =
+        frames.length === 1 && first.direct && first.time === 0 && !first.mode && !first.pre
+          ? encodeFrame(first, true)
+          : Object.fromEntries(
+              frames.map((f) => [
+                f.key !== undefined && Number(f.key) === f.time ? f.key : String(f.time),
+                encodeFrame(f),
+              ]),
+            );
+    }
+    bones[name] = bone;
+  }
+  const next: Row = { ...(clip.settings ?? raw) };
+  if (clip.originalLength !== clip.length) next.animation_length = clip.length;
+  if (
+    !clip.settings ||
+    clip.loop !== (next.loop === "hold_on_last_frame" ? next.loop : next.loop === true)
+  )
+    next.loop = clip.loop;
+  if (Object.keys(bones).length || raw.bones !== undefined || !clip.settings) next.bones = bones;
+  return next;
 }
 export function saveAnimation(files: Files, draft: Draft, library: ReturnType<typeof catalog>) {
   const { client, desc } = files;
@@ -246,7 +325,7 @@ export function saveAnimation(files: Files, draft: Draft, library: ReturnType<ty
     while (vfs.has(path)) path = stem + "_" + i++ + ".animation.json";
   }
   const doc: Row = fresh
-    ? { format_version: binding?.doc.format_version ?? "1.8.0" }
+    ? { format_version: binding?.doc.format_version ?? clip.version ?? "1.8.0" }
     : binding!.doc;
   vfs.writeJson(path, {
     ...doc,

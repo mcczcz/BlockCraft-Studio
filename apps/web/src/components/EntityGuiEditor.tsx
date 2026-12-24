@@ -4,6 +4,8 @@ import { useMemo, useState } from "react";
 import { useProjectStore } from "../store/projectStore.js";
 import type { Navigate } from "../workspace.js";
 import { Field } from "./DefinitionForm.js";
+import { EntityBehavior } from "./EntityBehavior.js";
+import { AddName, without } from "./DefinitionControls.js";
 import { EntityFields } from "./EntityFields.js";
 import { EntityAppearance } from "./EntityModelEditor.js";
 import { Panel } from "./Panel.js";
@@ -192,19 +194,38 @@ export function EntityGuiEditor({ kind, doc, path, save, navigate }: {
         </section>
       </div>
       {entity ? (
-        <section className="surface min-w-0 space-y-4">
-          <h2 className="font-semibold">实体组件</h2>
-          {Object.keys(groups).length > 0 && (
-            <Field label="编辑范围">
-              <select className="control" value={current} onChange={(e) => setGroup(e.target.value)}>
-                <option value="">基础组件</option>
-                {Object.keys(groups).map((id) => <option key={id} value={id} disabled={!isRow(groups[id])}>组件组 · {id}</option>)}
-              </select>
-            </Field>
-          )}
-          <EntityFields key={current} kind={kind} value={current ? obj(groups[current]) : components} code={code}
-            change={(next) => update(current ? { component_groups: { ...groups, [current]: next } } : { components: next })} />
-        </section>
+        <div className="min-w-0 space-y-4">
+          <section className="surface min-w-0 space-y-4">
+            <h2 className="font-semibold">实体组件</h2>
+            {Object.keys(groups).length > 0 && (
+              <Field label="编辑范围">
+                <select className="control" value={current} onChange={(e) => setGroup(e.target.value)}>
+                  <option value="">基础组件</option>
+                  {Object.keys(groups).map((id) => <option key={id} value={id} disabled={!isRow(groups[id])}>组件组 · {id}</option>)}
+                </select>
+              </Field>
+            )}
+            <AddName
+              label="添加组件组"
+              entries={groups}
+              placeholder={identifier.split(":")[0] + ":adult"}
+              add={(id) => {
+                update({ component_groups: { ...groups, [id]: {} } });
+                setGroup(id);
+              }}
+            />
+            {current && (
+              <button type="button" className="action danger" onClick={() => {
+                if (!window.confirm("删除组件组 " + current + " 及组内组件？事件中的引用将保留，请按需修改。")) return;
+                update({ component_groups: without(groups, current) });
+                setGroup("");
+              }}>删除当前组件组</button>
+            )}
+            <EntityFields key={current} kind={kind} value={current ? obj(groups[current]) : components} code={code}
+              change={(next) => update(current ? { component_groups: { ...groups, [current]: next } } : { components: next })} />
+          </section>
+          <EntityBehavior body={body} update={update} />
+        </div>
       ) : (
         <div className="min-w-0 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">

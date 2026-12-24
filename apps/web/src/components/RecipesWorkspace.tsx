@@ -41,7 +41,13 @@ export function RecipesWorkspace({ paths, section, navigate }: WorkspaceProps) {
   const visible = entries.filter(
     ({ path, recipe }) =>
       (!filter || recipe?.kind === filter) &&
-      [path, recipe?.identifier, recipe?.output, ...(recipe?.slots ?? [])]
+      [
+        path,
+        recipe?.identifier,
+        recipe?.output,
+        ...(recipe?.extraResults ?? []).map((v) => v.item),
+        ...(recipe?.slots ?? []),
+      ]
         .join(" ")
         .toLowerCase()
         .includes(query.trim().toLowerCase()),
@@ -149,7 +155,12 @@ export function RecipesWorkspace({ paths, section, navigate }: WorkspaceProps) {
                       </span>
                       <ArrowRight size={16} className="shrink-0 text-zinc-500" />
                       <span className="truncate">
-                        {recipe.output} × {recipe.count}
+                        {recipe.kind === "smithing_trim"
+                          ? "添加装备纹饰"
+                          : recipe.output + " × " + recipe.count}
+                        {recipe.extraResults
+                          ?.map((v) => "、" + v.item + " × " + (v.count ?? 1))
+                          .join("")}
                       </span>
                     </span>
                   ) : (
