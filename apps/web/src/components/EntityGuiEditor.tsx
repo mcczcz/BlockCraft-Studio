@@ -5,6 +5,7 @@ import { useProjectStore } from "../store/projectStore.js";
 import type { Navigate } from "../workspace.js";
 import { Field } from "./DefinitionForm.js";
 import { EntityFields } from "./EntityFields.js";
+import { EntityAppearance } from "./EntityModelEditor.js";
 import { Panel } from "./Panel.js";
 import { type Row, isRow, obj, str } from "./blockLoot.js";
 import { type EntityKind, entityFiles, entityInfo, newCondition, newEntityFile } from "./entity.js";
@@ -78,7 +79,7 @@ export function CreateEntity({ kind, target, onClose, onCreated }: {
         </Field>
         <p className="text-sm text-zinc-400">
           {entity
-            ? "创建行为包定义，包含生命值、碰撞箱、移动和物理组件。外观需在资源包中另行配置。"
+            ? "创建后可在「外观与模型」中制作或导入模型，绑定贴图。"
             : "默认在主世界地表、亮度 7–15 时生成，每群 1–3 只。创建后可调整。"}
         </p>
         <p className="break-all text-xs text-zinc-400">{error || `${id} · ${path}`}</p>
@@ -175,6 +176,7 @@ export function EntityGuiEditor({ kind, doc, path, save, navigate }: {
             </>
           ) : <SpawnDescription key={identifier} description={description} path={path} change={change} />}
         </section>
+        {entity && <EntityAppearance key={identifier} identifier={identifier} />}
         <section className="surface space-y-3">
           <h2 className="font-semibold">{entity ? "实体生成规则" : "关联实体"}</h2>
           {links.map(({ path: file }) => (

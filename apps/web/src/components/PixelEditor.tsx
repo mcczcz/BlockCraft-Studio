@@ -26,7 +26,14 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
-import { type PointerEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type PointerEvent,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { useProjectStore } from "../store/projectStore.js";
 import { Panel } from "./Panel.js";
 import { IconButton, PixelLayers } from "./PixelLayers.js";
@@ -108,7 +115,23 @@ function regionStyle(region: Region, width: number, height: number) {
   };
 }
 
+export interface PixelSession {
+  drawing: Drawing;
+  original: Drawing["layers"];
+  past: Drawing[];
+  future: Drawing[];
+}
+
 interface Props {
+  embedded?: {
+    sidebar: ReactNode;
+    session?: PixelSession;
+    remember: (state: PixelSession) => void;
+    preview: (canvas: HTMLCanvasElement) => void;
+    canSave: boolean;
+    save: () => void;
+    label: string;
+  };
   path?: string;
   source?: string;
   itemPath?: string;
@@ -120,6 +143,7 @@ interface Props {
 }
 
 export function PixelEditor({
+  embedded,
   path,
   source,
   itemPath,
@@ -136,7 +160,7 @@ export function PixelEditor({
   const [tool, setTool] = useState<Tool>("pencil");
   const [color, setColor] = useState("#34d399");
   const [alpha, setAlpha] = useState(255);
-  const [size, setSize] = useState(16);
+  const [size, setSize] = useState(embedded?.session?.drawing.layers[0]?.image.width ?? 16);
   const [dimensions, setDimensions] = useState({ width: 16, height: 16 });
   const [ready, setReady] = useState(false);
   const [grid, setGrid] = useState(true);
@@ -198,10 +222,12 @@ export function PixelEditor({
     const ctx = thumbnail.current!.getContext("2d")!;
     ctx.clearRect(0, 0, width, height);
     ctx.drawImage(canvas.current!, 0, 0);
+    if (ready) embedded?.preview(canvas.current!);
   }
   useLayoutEffect(() => {
     preview();
-  }, [drawing, width, height]);
+    if (ready) embedded?.remember({ drawing, original: original.current, past, future });
+  }, [drawing, width, height, ready]);
 
   function selectColor(value: string) {
     setColor(value.slice(0, 7));
@@ -210,6 +236,17 @@ export function PixelEditor({
     setRecent((list) => [value, ...list.filter((item) => item !== value)].slice(0, 12));
   }
   useEffect(() => {
+    const session = embedded?.session;
+    if (session && session.drawing.layers[0]!.image.width === size) {
+      const { width, height } = session.drawing.layers[0]!.image;
+      setDimensions({ width, height });
+      original.current = session.original;
+      setDrawing(session.drawing);
+      setPast(session.past);
+      setFuture(session.future);
+      setReady(true);
+      return;
+    }
     function load(w: number, h: number, image?: HTMLImageElement) {
       if (w > 512 || h > 512) {
         setError("像素编辑器支持最大 512 × 512 像素的 PNG。原图已保留。");
@@ -450,6 +487,7 @@ export function PixelEditor({
   });
   function save() {
     try {
+      if (embedded) return embedded.save();
       const png = canvas.current!.toDataURL("image/png").split(",")[1];
       changeTexture({ itemPath, path: copy ? name.trim() : path!, replace: !copy, png });
       onSaved();
@@ -458,8 +496,8 @@ export function PixelEditor({
     }
   }
 
-  return (
-    <Panel title={path ? "编辑贴图" : "新建贴图"} layout="editor" onClose={close}>
+  const content = (
+    <>
       <div
         data-pixel-editor
         className="grid min-h-0 flex-1 overflow-y-auto md:grid-cols-[minmax(0,1fr)_19rem] md:grid-rows-[minmax(0,1fr)]"
@@ -720,6 +758,7 @@ export function PixelEditor({
           </div>
         </div>
         <div className="min-w-0 space-y-4 border-ink/8 p-3 md:overflow-y-auto md:border-l">
+          {embedded?.sidebar}
           <div className="flex items-center gap-3">
             <div className="alpha-board grid size-16 shrink-0 place-items-center rounded-lg">
               <canvas
@@ -819,49 +858,51 @@ export function PixelEditor({
               </div>
             )}
           </div>
-          <div className="space-y-3 border-t border-ink/8 pt-3">
-            {path && (
-              <div className="flex rounded-lg bg-zinc-950 p-1">
-                <button
-                  className="action flex-1 px-1 text-xs"
-                  type="button"
-                  aria-pressed={!copy}
-                  onClick={() => setCopy(false)}
-                >
-                  更新原图
-                </button>
-                <button
-                  className="action flex-1 px-1 text-xs"
-                  type="button"
-                  aria-pressed={copy}
-                  onClick={() => setCopy(true)}
-                >
-                  另存新图
-                </button>
-              </div>
-            )}
-            {copy ? (
-              <label className="grid gap-2 text-xs text-zinc-400">
-                贴图文件名
-                <input
-                  className="control w-full"
-                  autoCapitalize="off"
-                  spellCheck={false}
-                  placeholder="ruby_sword"
-                  value={name}
-                  onChange={(e) => {
-                    setError("");
-                    setName(e.target.value);
-                  }}
-                />
-                <span className="break-all">RP/textures/items/{name || "…"}.png</span>
-              </label>
-            ) : (
-              <p className="break-all text-xs leading-5 text-amber-200">
-                将更新 {path}，所有引用都会同步变化。已识别 {shared} 件物品使用此图。
-              </p>
-            )}
-          </div>
+          {!embedded && (
+            <div className="space-y-3 border-t border-ink/8 pt-3">
+              {path && (
+                <div className="flex rounded-lg bg-zinc-950 p-1">
+                  <button
+                    className="action flex-1 px-1 text-xs"
+                    type="button"
+                    aria-pressed={!copy}
+                    onClick={() => setCopy(false)}
+                  >
+                    更新原图
+                  </button>
+                  <button
+                    className="action flex-1 px-1 text-xs"
+                    type="button"
+                    aria-pressed={copy}
+                    onClick={() => setCopy(true)}
+                  >
+                    另存新图
+                  </button>
+                </div>
+              )}
+              {copy ? (
+                <label className="grid gap-2 text-xs text-zinc-400">
+                  贴图文件名
+                  <input
+                    className="control w-full"
+                    autoCapitalize="off"
+                    spellCheck={false}
+                    placeholder="ruby_sword"
+                    value={name}
+                    onChange={(e) => {
+                      setError("");
+                      setName(e.target.value);
+                    }}
+                  />
+                  <span className="break-all">RP/textures/items/{name || "…"}.png</span>
+                </label>
+              ) : (
+                <p className="break-all text-xs leading-5 text-amber-200">
+                  将更新 {path}，所有引用都会同步变化。已识别 {shared} 件物品使用此图。
+                </p>
+              )}
+            </div>
+          )}
         </div>
       </div>
       <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-ink/8 p-3">
@@ -870,33 +911,42 @@ export function PixelEditor({
             {error}
           </p>
         )}
-        <EditorAI
-          kind="texture"
-          path={path}
-          detail={
-            path
-              ? undefined
-              : "新建 PNG 贴图 · 输出目录 RP/textures/items/" +
-                (itemPath ? " · 绑定 " + itemPath : "")
-          }
-          disabledReason={disabledReason}
-          onLeave={() => {
-            if (!disabledReason && !stroke.current) onLeaveForAI();
-          }}
-        />
-        <button type="button" className="action" onClick={close}>
+        {!embedded && (
+          <EditorAI
+            kind="texture"
+            path={path}
+            detail={
+              path
+                ? undefined
+                : "新建 PNG 贴图 · 输出目录 RP/textures/items/" +
+                  (itemPath ? " · 绑定 " + itemPath : "")
+            }
+            disabledReason={disabledReason}
+            onLeave={() => {
+              if (!disabledReason && !stroke.current) onLeaveForAI();
+            }}
+          />
+        )}
+        <button type="button" className="action" onClick={embedded ? onClose : close}>
           取消
         </button>
         <button
           type="button"
           className="action primary"
           data-editor-save
-          disabled={!ready || (copy ? !name.trim() : !dirty)}
+          disabled={embedded ? !embedded.canSave : !ready || (copy ? !name.trim() : !dirty)}
           onClick={save}
         >
-          {copy ? (itemPath ? "保存并使用" : "保存新图") : "更新原图"}
+          {embedded ? embedded.label : copy ? (itemPath ? "保存并使用" : "保存新图") : "更新原图"}
         </button>
       </div>
+    </>
+  );
+  return embedded ? (
+    content
+  ) : (
+    <Panel title={path ? "编辑贴图" : "新建贴图"} layout="editor" onClose={close}>
+      {content}
     </Panel>
   );
 }

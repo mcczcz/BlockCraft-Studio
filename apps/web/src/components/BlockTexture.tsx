@@ -1,8 +1,9 @@
 import { VirtualFileSystem, listTextures } from "@mc-studio/bedrock";
-import { Box } from "lucide-react";
-import { useState } from "react";
+import { Paintbrush } from "lucide-react";
+import { useRef, useState } from "react";
 import { useProjectStore } from "../store/projectStore.js";
 import { useVanilla } from "../vanilla.js";
+import { BlockCube, BlockPainter, blockImages } from "./BlockPainter.js";
 import { Field } from "./DefinitionForm.js";
 import { PngInput } from "./PngInput.js";
 import { type Row, blockInfo, isRow, obj, readJson, str, withComponents } from "./blockLoot.js";
@@ -48,14 +49,9 @@ export function BlockTexture({
   const method = str(face.render_method) || "opaque";
   const atlas = readJson(snapshot, atlasPath);
   const data = obj(atlas?.texture_data);
-  const mapping = obj(data[texture]).textures;
-  const source = Array.isArray(mapping) ? mapping[0] : mapping;
-  const relative = (str(source) || str(obj(source).path)).replace(/\.png$/i, "");
-  const png = snapshot.files["RP/" + relative + ".png"];
-  const image =
-    png?.kind === "binary"
-      ? png.base64
-      : assets?.textures[relative ? relative.replace(/^textures\//, "") : "blocks/" + texture];
+  const images = blockImages(snapshot, faces, data, assets?.textures);
+  const [painting, setPainting] = useState<keyof typeof images>();
+  const angle = useRef({ x: -26, y: -34 });
   const geometry = components["minecraft:geometry"];
   const model = isRow(geometry) ? str(geometry.identifier) : str(geometry);
   const files = listTextures(VirtualFileSystem.fromSnapshot(snapshot));
@@ -112,38 +108,28 @@ export function BlockTexture({
   return (
     <section className="surface space-y-3">
       <h2 className="font-semibold">模型与材质</h2>
-      <div className="item-art rounded-xl">
-        {image ? (
-          <svg
-            width="106"
-            height="116"
-            viewBox="0 0 100 112"
-            role="img"
-            aria-label="默认材质立方体预览"
-          >
-            {[
-              "matrix(1.5 .75 -1.5 .75 50 4)",
-              "matrix(1.5 .75 0 1.75 2 28)",
-              "matrix(1.5 -.75 0 1.75 50 52)",
-            ].map((transform, i) => (
-              <g key={transform} transform={transform}>
-                <image
-                  width="32"
-                  height="32"
-                  href={"data:image/png;base64," + image}
-                  style={{ imageRendering: "pixelated" }}
-                />
-                <rect width="32" height="32" fill="black" opacity={[0, 0.14, 0.34][i]} />
-              </g>
-            ))}
-          </svg>
-        ) : (
-          <Box size={46} className="text-zinc-400" />
-        )}
-      </div>
-      <p className="text-xs text-zinc-400">
-        {image ? "预览使用默认面的贴图。" : "当前材质没有可用的贴图预览。"}
-      </p>
+      {(!materials || isRow(materials)) && (!("*" in faces) || isRow(faces["*"])) && (
+        <>
+          <BlockCube images={images} select={setPainting} angle={angle} />
+          <p className="text-xs text-zinc-400">
+            拖动旋转立方体，点击任意面单独绘制。
+            {model && model !== "minecraft:geometry.full_block" && "自定义模型仅展示立方体材质。"}
+          </p>
+          <button type="button" className="action primary w-full" onClick={() => setPainting("*")}>
+            <Paintbrush size={16} />
+            绘制方块贴图
+          </button>
+          {painting && (
+            <BlockPainter
+              path={path}
+              doc={doc}
+              initial={painting}
+              images={images}
+              close={() => setPainting(undefined)}
+            />
+          )}
+        </>
+      )}
       <Field label="几何模型 ID">
         <input
           className="control"

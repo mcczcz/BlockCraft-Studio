@@ -1,0 +1,349 @@
+import { useEffect, useRef, useState } from "react";
+import * as T from "three";
+import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
+import {
+  type Geometry,
+  type Model,
+  type Selection,
+  type V3,
+  type Cube,
+  zero,
+  center,
+  directions,
+  faceUV,
+} from "./entityModel.js";
+
+type Mode = "view" | "translate" | "rotate";
+type Props = {
+  model: Model;
+  selection: Selection;
+  select: (s: Selection) => void;
+  change: (g: Geometry) => void;
+  reset: number;
+};
+const radians = Math.PI / 180;
+function point([x, y, z]: V3) {
+  return new T.Vector3(-x, y, z);
+}
+function orient(node: T.Object3D, rotation: V3 = zero) {
+  node.rotation.set(-rotation[0] * radians, -rotation[1] * radians, rotation[2] * radians, "ZYX");
+}
+function mappedBox(c: Cube, geo: Geometry, mirror: boolean, inflate: number) {
+  const [x, y, z] = c.size.map((n) => Math.max(0.001, n + inflate * 2)) as V3;
+  const box = new T.BoxGeometry(x, y, z);
+  const attr = box.getAttribute("uv");
+  const { texture_width: w, texture_height: h } = geo.description;
+  directions.forEach((side, i) => {
+    const key = mirror && side === "west" ? "east" : mirror && side === "east" ? "west" : side;
+    const rect = faceUV(c, key);
+    if (!rect) {
+      box.groups[i]!.count = 0;
+      return;
+    }
+    for (let k = 0; k < 4; k++) {
+      let a = k % 2,
+        b = k < 2 ? 0 : 1;
+      if (side === "up" || side === "down") {
+        a = 1 - a;
+        b = 1 - b;
+      }
+      if (mirror) a = 1 - a;
+      const turns = ((((rect.uv_rotation ?? 0) % 360) + 360) % 360) / 90;
+      for (let t = 0; t < turns; t++) [a, b] = [b, 1 - a];
+      attr.setXY(
+        4 * i + k,
+        (rect.uv[0] + a * rect.uv_size[0]) / w,
+        1 - (rect.uv[1] + b * rect.uv_size[1]) / h,
+      );
+    }
+  });
+  box.setIndex(
+    box.groups.flatMap((g) =>
+      g.count ? Array.from(box.index!.array.slice(g.start, g.start + 6)) : [],
+    ),
+  );
+  box.clearGroups();
+  return box;
+}
+function createScene(canvas: HTMLCanvasElement, get: () => Props) {
+  const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  const scene = new T.Scene(),
+    camera = new T.PerspectiveCamera(38, 1, 0.05, 10000);
+  const orbit = new OrbitControls(camera, canvas);
+  const control = new TransformControls(camera, canvas);
+  control.setSize(0.78);
+  control.setRotationSnap(5 * radians);
+  control.setTranslationSnap(0.5);
+  const grid = new T.GridHelper(80, 40, 0x588e89, 0x495863);
+  grid.material.transparent = true;
+  grid.material.opacity = 0.32;
+  const light = new T.DirectionalLight(0xffffff, 1.8);
+  light.position.set(8, 16, -10);
+  const group = new T.Group();
+  scene.add(
+    group,
+    grid,
+    light,
+    new T.HemisphereLight(0xffffff, 0xb3c1d8, 1.8),
+    control.getHelper(),
+  );
+  const render = () => renderer.render(scene, camera);
+  orbit.addEventListener("change", render);
+  control.addEventListener("change", render);
+  const resize = () => {
+    const { clientWidth: w, clientHeight: h } = canvas;
+    if (!w || !h) return;
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    renderer.setSize(w, h, false);
+    render();
+  };
+  const observer = new ResizeObserver(resize);
+  observer.observe(canvas);
+  resize();
+  const tex = new T.Texture();
+  tex.magFilter = tex.minFilter = T.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.colorSpace = T.SRGBColorSpace;
+  const material = new T.MeshLambertMaterial({ side: T.DoubleSide, alphaTest: 0.1 });
+  const outline = new T.LineBasicMaterial({
+    color: 0x29efbf,
+    depthTest: false,
+    transparent: true,
+    opacity: 0.88,
+  });
+  const meshes: T.Mesh[] = [];
+  let previous = "",
+    image: HTMLImageElement | undefined;
+  let down: T.Vector2 | undefined;
+  let startPosition = new T.Vector3();
+  function press(e: PointerEvent) {
+    if (e.button === 0 && !control.dragging) down = new T.Vector2(e.clientX, e.clientY);
+  }
+  function release(e: PointerEvent) {
+    if (!down || down.distanceTo(new T.Vector2(e.clientX, e.clientY)) > 4) return;
+    down = undefined;
+    const r = canvas.getBoundingClientRect(),
+      ray = new T.Raycaster();
+    ray.setFromCamera(
+      new T.Vector2(
+        ((e.clientX - r.left) / r.width) * 2 - 1,
+        1 - ((e.clientY - r.top) / r.height) * 2,
+      ),
+      camera,
+    );
+    const hit = ray.intersectObjects(meshes, false)[0];
+    if (hit) get().select(hit.object.userData.selection);
+  }
+  canvas.addEventListener("pointerdown", press);
+  canvas.addEventListener("pointerup", release);
+  control.addEventListener("dragging-changed", (e) => {
+    orbit.enabled = !e.value;
+    if (e.value) {
+      down = undefined;
+      startPosition.copy(control.object!.position);
+    }
+  });
+  control.addEventListener("mouseUp", () => {
+    const { selection: s, model, change } = get();
+    const geo = structuredClone(model.geo),
+      b = geo.bones[s.bone]!;
+    const cube = s.cube === undefined ? undefined : b.cubes![s.cube]!;
+    const node = control.object!;
+    const round = (v: number) => Math.round(v * 1000) / 1000;
+    if (control.mode === "rotate") {
+      const { x, y, z } = node.rotation;
+      if (cube && !cube.pivot) cube.pivot = center(cube);
+      (cube ?? b).rotation = [round(-x / radians), round(-y / radians), round(z / radians)];
+    } else {
+      const d = node.position.clone().sub(startPosition);
+      const shift = (v: V3) => [round(v[0] - d.x), round(v[1] + d.y), round(v[2] + d.z)] as V3;
+      const move = (c: Cube) => {
+        c.origin = shift(c.origin);
+        if (c.pivot) c.pivot = shift(c.pivot);
+      };
+      if (cube) move(cube);
+      else {
+        const moveBone = (i: number) => {
+          const bone = geo.bones[i]!;
+          bone.pivot = shift(bone.pivot ?? zero);
+          bone.cubes?.forEach(move);
+          geo.bones.forEach((child, j) => {
+            if (child.parent === bone.name) moveBone(j);
+          });
+        };
+        moveBone(s.bone);
+      }
+    }
+    change(geo);
+  });
+  function clear() {
+    control.detach();
+    group.traverse((node) => {
+      if (node instanceof T.Mesh || node instanceof T.LineSegments) node.geometry.dispose();
+    });
+    group.clear();
+    meshes.length = 0;
+  }
+  function fit(front = false) {
+    const bounds = new T.Box3().setFromObject(group);
+    const size = bounds.getSize(new T.Vector3());
+    bounds.getCenter(orbit.target);
+    const distance = (Math.max(8, size.length()) * 1.75) / Math.min(1, camera.aspect);
+    camera.position
+      .copy(orbit.target)
+      .addScaledVector(
+        (front ? new T.Vector3(0, 0, -1) : new T.Vector3(-0.72, 0.52, -1)).normalize(),
+        distance,
+      );
+    orbit.update();
+    render();
+  }
+  function update(mode: Mode) {
+    clear();
+    const {
+      model: { geo, texture },
+      selection: s,
+    } = get();
+    if (previous !== texture) {
+      previous = texture;
+      const next = new Image();
+      image = next;
+      next.onload = () => {
+        if (image !== next) return;
+        tex.image = next;
+        tex.needsUpdate = true;
+        material.map = tex;
+        material.needsUpdate = true;
+        render();
+      };
+      next.src = "data:image/png;base64," + texture;
+    }
+    const nodes = geo.bones.map(() => new T.Group());
+    const indices = new Map(geo.bones.map((b, i) => [b.name, i]));
+    geo.bones.forEach((b, i) => {
+      const parent = indices.get(b.parent ?? "");
+      const bone = nodes[i]!,
+        pivot = point(b.pivot ?? zero);
+      bone.position.copy(pivot);
+      if (parent !== undefined) bone.position.sub(point(geo.bones[parent]!.pivot ?? zero));
+      orient(bone, b.rotation);
+      (parent === undefined ? group : nodes[parent]!).add(bone);
+      if (s.bone === i && s.cube === undefined && mode !== "view") control.attach(bone);
+      b.cubes?.forEach((c, j) => {
+        const holder = new T.Group();
+        const axis = point(c.pivot ?? center(c));
+        holder.position.copy(axis).sub(pivot);
+        orient(holder, c.rotation);
+        bone.add(holder);
+        const box = mappedBox(c, geo, c.mirror ?? b.mirror ?? false, c.inflate ?? b.inflate ?? 0);
+        const mesh = new T.Mesh(box, material);
+        mesh.position.copy(point(center(c))).sub(axis);
+        mesh.userData.selection = { bone: i, cube: j };
+        holder.add(mesh);
+        meshes.push(mesh);
+        if (i === s.bone && (s.cube === undefined || s.cube === j)) {
+          const line = new T.LineSegments(new T.EdgesGeometry(box), outline);
+          line.renderOrder = 2;
+          mesh.add(line);
+          if (mode !== "view" && s.cube === j) control.attach(holder);
+        }
+      });
+    });
+    if (mode !== "view") control.setMode(mode);
+    render();
+  }
+  return {
+    update,
+    fit,
+    dispose() {
+      image = undefined;
+      observer.disconnect();
+      canvas.removeEventListener("pointerdown", press);
+      canvas.removeEventListener("pointerup", release);
+      clear();
+      control.dispose();
+      orbit.dispose();
+      tex.dispose();
+      material.dispose();
+      outline.dispose();
+      grid.dispose();
+      renderer.dispose();
+    },
+  };
+}
+
+export function ModelViewport(props: Props) {
+  const latest = useRef(props);
+  latest.current = props;
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const scene = useRef<ReturnType<typeof createScene> | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [mode, setMode] = useState<Mode>("view");
+  useEffect(() => {
+    if (!canvas.current!.getContext("webgl2", { antialias: true, alpha: true })) {
+      setFailed(true);
+      return;
+    }
+    scene.current = createScene(canvas.current!, () => latest.current);
+    return () => {
+      scene.current?.dispose();
+      scene.current = null;
+    };
+  }, []);
+  useEffect(() => {
+    scene.current?.update(mode);
+  }, [props.model, props.selection, mode]);
+  useEffect(() => {
+    scene.current?.fit();
+  }, [props.reset]);
+  return (
+    <div className="relative flex min-h-80 flex-col overflow-hidden rounded-xl border border-ink/10 bg-zinc-950">
+      <div className="flex flex-wrap gap-1 p-1">
+        {(["view", "translate", "rotate"] as const).map((m, i) => (
+          <button
+            type="button"
+            key={m}
+            className="action px-2 text-xs"
+            aria-pressed={mode === m}
+            onClick={() => setMode(m)}
+          >
+            {["查看", "移动", "旋转"][i]}
+          </button>
+        ))}
+        <button
+          type="button"
+          className="action ml-auto px-2 text-xs"
+          onClick={() => scene.current?.fit(true)}
+        >
+          正面
+        </button>
+        <button type="button" className="action px-2 text-xs" onClick={() => scene.current?.fit()}>
+          居中
+        </button>
+      </div>
+      <div className="relative flex-1">
+        <canvas
+          aria-label="实体模型三维预览"
+          className="absolute inset-0 size-full touch-none"
+          ref={canvas}
+        />
+        {failed && (
+          <p className="absolute inset-4 text-sm text-amber-300">
+            浏览器未开启 WebGL 2，暂时无法预览。仍可在列表中选中部位并编辑参数。
+          </p>
+        )}
+      </div>
+      <p className="px-3 py-2 text-xs text-zinc-400">
+        {mode === "view"
+          ? "点击模型选方块，滚轮缩放。"
+          : mode === "translate"
+            ? "拖动彩色箭头移动，按半格吸附。"
+            : "拖动圆环旋转，每次吸附 5°。"}{" "}
+        拖动空白处转动视角。
+      </p>
+    </div>
+  );
+}
