@@ -14,7 +14,7 @@ export function FilesWorkspace({ paths, section, navigate, module }: WorkspacePr
   const editor =
     selected &&
     modules.find(
-      (entry) => (entry.group === "content" || entry.id === "textures") && entry.matches(selected),
+      (entry) => (entry.group === "content" || entry.id === "textures" || entry.id === "languages") && entry.matches(selected),
     );
   const showTree = section === "list" || !selected;
   return (

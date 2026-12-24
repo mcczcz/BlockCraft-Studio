@@ -10,6 +10,7 @@ import {
   PawPrint,
   Grid3X3,
   Images,
+  Languages,
   Palette,
   Network,
   type LucideIcon,
@@ -20,6 +21,7 @@ import { DefinitionWorkspace } from "./components/DefinitionWorkspace.js";
 import { entityPaths } from "./components/entity.js";
 import { featurePaths } from "./components/feature.js";
 import { FilesWorkspace } from "./components/FilesWorkspace.js";
+import { LanguagesWorkspace } from "./components/LanguagesWorkspace.js";
 import { ItemsWorkspace } from "./components/ItemsWorkspace.js";
 import { RecipesWorkspace } from "./components/RecipesWorkspace.js";
 import { TexturesWorkspace } from "./components/TexturesWorkspace.js";
@@ -122,6 +124,14 @@ export const modules = [
     icon: Palette,
     matches: (path: string) => /^RP\/textures\/.+\.png$/i.test(path),
     View: TexturesWorkspace,
+  },
+  {
+    id: "languages",
+    group: "resources",
+    label: "多语言",
+    icon: Languages,
+    matches: (path: string) => /^RP\/texts\/[^/]+\.lang$/.test(path),
+    View: LanguagesWorkspace,
   },
   {
     id: "resources",

@@ -16,6 +16,7 @@ import { type ReactNode, useState } from "react";
 import { useProjectStore } from "../store/projectStore.js";
 import type { Navigate } from "../workspace.js";
 import { ItemWorkshop } from "./ItemWorkshop.js";
+import { ResourceLanguages } from "./LanguagesWorkspace.js";
 import { Panel } from "./Panel.js";
 import { EditorAI } from "./assistant/EditorAI.js";
 import { labels, resourceImpact, type LibraryId } from "./resourceImpact.js";
@@ -193,6 +194,9 @@ export function ResourceEditorHeader({
             JSON
           </button>
         </div>
+        {(kind === "items" || kind === "blocks" || kind === "entities") && (
+          <ResourceLanguages key={path} path={path} navigate={navigate} />
+        )}
         <EditorAI kind={ai} path={path} />
         <ResourceMenu key={path} {...resource} />
       </div>

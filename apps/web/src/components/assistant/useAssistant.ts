@@ -27,7 +27,7 @@ interface ModelOption {
   reasoningEfforts: string[];
 }
 
-function useModelSelection(userId: string, open: boolean) {
+export function useModelSelection(userId: string, open: boolean) {
   const key = "studio-ai-" + userId;
   const [models, setModels] = useState<ModelOption[]>([]);
   const [error, setError] = useState("");
@@ -66,7 +66,7 @@ function useModelSelection(userId: string, open: boolean) {
   return { models, model, reasoningEffort, selectModel, selectEffort, error };
 }
 
-async function request(
+export async function request(
   userId: string,
   body: unknown,
   signal: AbortSignal,
