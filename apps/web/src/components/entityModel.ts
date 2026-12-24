@@ -5,7 +5,7 @@ import { surface } from "./pixelDrawing.js";
 
 export type V3 = [number, number, number];
 export type V2 = [number, number];
-export const directions = ["west", "east", "up", "down", "south", "north"] as const;
+export const directions = ["east", "west", "up", "down", "south", "north"] as const;
 export type Face = (typeof directions)[number];
 export type UVMap = Partial<Record<Face, { uv: V2; uv_size?: V2; uv_rotation?: number }>>;
 export interface Cube {
@@ -117,6 +117,11 @@ function oriented(part: Row) {
     (part.inflate === undefined || Number.isFinite(part.inflate))
   );
 }
+function textureDimension(value: unknown) {
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? Math.max(1, Math.round(n)) : 64;
+}
+
 export function geometry(value: unknown): Geometry {
   const geo = obj(value),
     desc = obj(geo.description);
@@ -162,8 +167,8 @@ export function geometry(value: unknown): Geometry {
     ...geo,
     description: {
       ...desc,
-      texture_width: Number(desc.texture_width) || 64,
-      texture_height: Number(desc.texture_height) || 64,
+      texture_width: textureDimension(desc.texture_width),
+      texture_height: textureDimension(desc.texture_height),
     },
   } as unknown as Geometry;
 }

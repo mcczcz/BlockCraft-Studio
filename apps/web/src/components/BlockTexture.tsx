@@ -108,7 +108,7 @@ export function BlockTexture({
   return (
     <section className="surface space-y-3">
       <h2 className="font-semibold">模型与材质</h2>
-      {(!materials || isRow(materials)) && (!("*" in faces) || isRow(faces["*"])) && (
+      {(materials === undefined || isRow(materials)) && (!("*" in faces) || isRow(faces["*"])) && (
         <>
           <BlockCube images={images} select={setPainting} angle={angle} />
           <p className="text-xs text-zinc-400">

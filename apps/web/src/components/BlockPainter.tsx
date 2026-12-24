@@ -63,13 +63,15 @@ export function BlockCube({
   live?: { current: Partial<Record<Side, HTMLCanvasElement | null>> };
 }) {
   const [rotation, setRotation] = useState(angle.current);
+  const wasDrag = useRef(false);
   const drag = useRef<{ x: number; y: number; start: Angle; moved: boolean } | null>(null);
   return (
     <div
       className="relative grid h-44 touch-none select-none place-items-center overflow-hidden rounded-xl bg-zinc-950/70 cursor-grab active:cursor-grabbing"
       style={{ perspective: 620 }}
       onPointerDown={(e) => {
-        if (!e.isPrimary) return;
+        if (!e.isPrimary || e.button !== 0) return;
+        wasDrag.current = false;
         (e.target as Element).setPointerCapture(e.pointerId);
         drag.current = { x: e.clientX, y: e.clientY, start: rotation, moved: false };
       }}
@@ -90,7 +92,8 @@ export function BlockCube({
         drag.current = null;
       }}
       onPointerUp={() => {
-        if (drag.current?.moved) drag.current = null;
+        wasDrag.current = drag.current?.moved ?? false;
+        drag.current = null;
       }}
     >
       <div
@@ -110,8 +113,7 @@ export function BlockCube({
               aria-label={"绘制" + names[side] + "面"}
               title={names[side] + "面"}
               onClick={(e) => {
-                if (e.detail === 0 || (drag.current && !drag.current.moved)) select(side);
-                drag.current = null;
+                if (e.detail === 0 || !wasDrag.current) select(side);
               }}
               className="alpha-board absolute inset-0 grid size-full grid-cols-1 grid-rows-1 cursor-pointer place-items-center overflow-hidden text-xs"
               style={{
@@ -162,6 +164,12 @@ function png(session: PixelSession) {
   return canvas.toDataURL().split(",")[1]!;
 }
 
+function usesTexture(value: unknown, path: string): boolean {
+  if (Array.isArray(value)) return value.some((entry) => usesTexture(entry, path));
+  if (isRow(value)) return Object.values(value).some((entry) => usesTexture(entry, path));
+  return value === path || value === path + ".png";
+}
+
 function saveFaces(path: string, doc: Row, changes: Images, reset: Set<Side>) {
   const { snapshot, namespace, applySnapshot } = useProjectStore.getState();
   const vfs = VirtualFileSystem.fromSnapshot(snapshot);
@@ -184,23 +192,21 @@ function saveFaces(path: string, doc: Row, changes: Images, reset: Set<Side>) {
     // Only update an editor-owned file in place if the binding is private to this face.
     const current = str(obj(original[side]).texture);
     const own =
-      !(side === "*" && sides.some((k) => !(k in original) && changes[k])) &&
       (current === base ||
         (current.startsWith(base + "_") && /^\d+$/.test(current.slice(base.length + 1)))) &&
       obj(data[current]).textures === relative(current) &&
       Object.entries(original).every(
         ([k, v]) => k === side || (obj(v).texture !== current && v !== side),
       ) &&
-      Object.entries(data).every(
-        ([k, v]) => k === current || !JSON.stringify(v).includes(relative(current)),
-      ) &&
+      Object.entries(data).every(([k, v]) => k === current || !usesTexture(v, relative(current))) &&
       !Object.entries(snapshot.files).some(
         ([p, entry]) =>
           p !== atlasPath &&
           p !== path &&
           entry.kind === "text" &&
           (entry.content.includes('"' + current + '"') ||
-            entry.content.includes(relative(current))),
+            entry.content.includes('"' + relative(current) + '"') ||
+            entry.content.includes('"' + relative(current) + '.png"')),
       );
     if (own) name = current;
     else while (name in data || vfs.has(file(name))) name = base + "_" + index++;

@@ -116,6 +116,7 @@ function regionStyle(region: Region, width: number, height: number) {
 }
 
 export interface PixelSession {
+  blank: boolean;
   drawing: Drawing;
   original: Drawing["layers"];
   past: Drawing[];
@@ -190,7 +191,7 @@ export function PixelEditor({
   const [position, setPosition] = useState<Point>();
   const [pending, setPending] = useState<Region>();
   const [clipboard, setClipboard] = useState<{ region: Region; image: HTMLCanvasElement }>();
-  const blank = !source || source === PLACEHOLDER_PNG_BASE64;
+  const blank = embedded?.session?.blank ?? (!source || source === PLACEHOLDER_PNG_BASE64);
   const { width, height } = dimensions;
   const { layers, active, selection } = drawing;
   const layer = layers[active]!;
@@ -226,7 +227,7 @@ export function PixelEditor({
   }
   useLayoutEffect(() => {
     preview();
-    if (ready) embedded?.remember({ drawing, original: original.current, past, future });
+    if (ready) embedded?.remember({ blank, drawing, original: original.current, past, future });
   }, [drawing, width, height, ready]);
 
   function selectColor(value: string) {
@@ -791,7 +792,9 @@ export function PixelEditor({
                   ))}
                 </select>
               ) : (
-                <p className="break-all text-xs">{path?.split("/").at(-1)}</p>
+                <p className="break-all text-xs">
+                  {path?.split("/").at(-1) ?? `${width} × ${height}`}
+                </p>
               )}
             </div>
           </div>

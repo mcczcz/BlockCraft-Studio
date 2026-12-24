@@ -118,13 +118,16 @@ function createScene(canvas: HTMLCanvasElement, get: () => Props) {
   let previous = "",
     image: HTMLImageElement | undefined;
   let down: T.Vector2 | undefined;
-  let startPosition = new T.Vector3();
+  const startPosition = new T.Vector3();
+  const startRotation = new T.Quaternion();
   function press(e: PointerEvent) {
     if (e.button === 0 && !control.dragging) down = new T.Vector2(e.clientX, e.clientY);
   }
   function release(e: PointerEvent) {
-    if (!down || down.distanceTo(new T.Vector2(e.clientX, e.clientY)) > 4) return;
+    const start = down;
     down = undefined;
+    if (e.button !== 0 || !start || start.distanceTo(new T.Vector2(e.clientX, e.clientY)) > 4)
+      return;
     const r = canvas.getBoundingClientRect(),
       ray = new T.Raycaster();
     ray.setFromCamera(
@@ -144,14 +147,22 @@ function createScene(canvas: HTMLCanvasElement, get: () => Props) {
     if (e.value) {
       down = undefined;
       startPosition.copy(control.object!.position);
+      startRotation.copy(control.object!.quaternion);
     }
   });
   control.addEventListener("mouseUp", () => {
+    const node = control.object!;
+    if (
+      control.mode === "rotate"
+        ? startRotation.angleTo(node.quaternion) < 1e-7
+        : startPosition.distanceToSquared(node.position) < 1e-12
+    )
+      return;
     const { selection: s, model, change } = get();
     const geo = structuredClone(model.geo),
       b = geo.bones[s.bone]!;
     const cube = s.cube === undefined ? undefined : b.cubes![s.cube]!;
-    const node = control.object!;
+
     const round = (v: number) => Math.round(v * 1000) / 1000;
     if (control.mode === "rotate") {
       const { x, y, z } = node.rotation;

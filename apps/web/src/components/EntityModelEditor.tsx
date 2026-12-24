@@ -45,10 +45,10 @@ const labels: Record<string, string> = {
   back_left: "左后腿",
   back_right: "右后腿",
 };
-type Step = { model: Model; selection: Selection };
+type Step = { model: Model; selection: Selection; replaced: boolean };
 function first(model: Model): Step {
   const index = model.geo.bones.findIndex((b) => b.cubes?.length);
-  return { model, selection: index < 0 ? { bone: 0 } : { bone: index, cube: 0 } };
+  return { replaced: false, model, selection: index < 0 ? { bone: 0 } : { bone: index, cube: 0 } };
 }
 function initial(files: Files) {
   const { file, nextId, png } = files;
@@ -124,19 +124,16 @@ function Editor({ files, close }: { files: Files; close: () => void }) {
     [files],
   );
   const hasCubes = bones.some((b) => b.cubes?.length);
-  const supported =
-    !start.error ||
-    geo.description.identifier !== start.step.model.geo.description.identifier ||
-    reset > 0;
+  const supported = !start.error || current.replaced;
   function select(selection: Selection) {
     setCurrent({ ...current, selection });
     setRename(undefined);
   }
-  function commit(next: Model, selection = s, key?: string) {
+  function commit(next: Model, selection = s, key?: string, replaced = current.replaced) {
     if (!key || key !== lastKey.current) setPast([...past.slice(-39), current]);
     lastKey.current = key;
     setFuture([]);
-    setCurrent({ model: next, selection });
+    setCurrent({ model: next, selection, replaced });
     setError("");
     setRename(undefined);
   }
@@ -156,7 +153,7 @@ function Editor({ files, close }: { files: Files; close: () => void }) {
       setReset(reset + 1);
   }
   function replace(next: Model) {
-    commit(next, first(next).selection);
+    commit(next, first(next).selection, undefined, true);
     setReset(reset + 1);
     setImported(undefined);
   }
@@ -517,7 +514,9 @@ function Editor({ files, close }: { files: Files; close: () => void }) {
                     <input
                       className="control w-full"
                       value={rename ?? bone.name}
-                      onChange={(e) => setRename(e.target.value)}
+                      onChange={(e) =>
+                        setRename(e.target.value === bone.name ? undefined : e.target.value)
+                      }
                     />
                   </label>
                   {rename !== undefined && (
@@ -590,13 +589,17 @@ function Editor({ files, close }: { files: Files; close: () => void }) {
           role="status"
         >
           {error ||
-            (!hasCubes
-              ? "先添加一个方块。"
-              : files.shared
-                ? "当前模型由多个实体共用，保存将为本实体创建副本。"
-                : files.client
-                  ? "更新默认外观，已有渲染控制器将保留。"
-                  : "保存时会自动绑定模型和贴图。")}
+            (!supported
+              ? start.error
+              : rename !== undefined
+                ? "请先点击「应用名称」，或改回原名后再保存。"
+                : !hasCubes
+                  ? "先添加一个方块。"
+                  : files.shared
+                    ? "当前模型由多个实体共用，保存将为本实体创建副本。"
+                    : files.client
+                      ? "更新默认外观，已有渲染控制器将保留。"
+                      : "保存时会自动绑定模型和贴图。")}
         </p>
         <button type="button" className="action" onClick={cancel}>
           取消
