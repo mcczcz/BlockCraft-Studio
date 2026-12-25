@@ -12,7 +12,7 @@ import {
   SlidersHorizontal,
   Trash2,
 } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { useProjectStore } from "../store/projectStore.js";
 import type { Navigate } from "../workspace.js";
 import { ItemWorkshop } from "./ItemWorkshop.js";
@@ -228,6 +228,16 @@ export function ResourceEditorHeader({
 }) {
   const { kind, title, path, navigate } = resource;
   const heading = backLabel ?? libraryTitle(kind);
+  const header = useRef<HTMLDivElement>(null);
+  const [compact, setCompact] = useState(false);
+  useLayoutEffect(() => {
+    const element = header.current!;
+    const resize = () => setCompact(element.clientWidth < 768);
+    resize();
+    const observer = new ResizeObserver(resize);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
   const ai =
     kind === "items"
       ? "item"
@@ -238,33 +248,45 @@ export function ResourceEditorHeader({
           : kind === "recipes"
             ? "recipe"
             : "file";
+  const actions = (close?: () => void) => (
+    <>
+      {extra}
+      {(kind === "items" || kind === "blocks" || kind === "entities") && (
+        <ResourceLanguages key={path} path={path} navigate={navigate} />
+      )}
+      <EditorAI kind={ai} path={path} label={compact ? "AI 辅助" : "AI"} onLeave={close} />
+    </>
+  );
   return (
-    <div className="border-b border-ink/8 bg-zinc-900/50">
-      <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-2 px-4 py-2 sm:px-6 lg:px-8">
+    <div ref={header} className="shrink-0 border-b border-ink/8 bg-zinc-900/50">
+      <div className={compact
+        ? "grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 px-3 py-2"
+        : "mx-auto flex max-w-7xl items-center gap-2 px-6 py-2 lg:px-8"
+      }>
         <button
           type="button"
-          className="action min-h-8 px-2 text-xs text-zinc-400"
+          className="action min-h-8 px-2 text-[13px] text-zinc-300"
           aria-label={"返回" + heading}
           onClick={() => (onBack ? onBack() : navigate(kind))}
         >
           <ArrowLeft size={16} />
-          <span className="hidden sm:inline">{heading}</span>
+          {!compact && heading}
         </button>
-        <div className="min-w-0 flex-1 sm:border-l sm:border-ink/8 sm:pl-3.5">
-          <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
-            <h1 className="truncate text-sm font-semibold sm:text-base" title={title}>
-              {title}
-            </h1>
-            <code className="truncate font-mono text-xs text-zinc-400" title={path}>
+        <div className={compact ? "min-w-0" : "min-w-0 flex-1 border-l border-ink/8 pl-3.5"}>
+          <h1 className="text-base font-semibold leading-snug [overflow-wrap:anywhere]" title={title}>
+            {title}
+          </h1>
+          {(subtitle || path) !== title && (
+            <code className="block font-mono text-xs text-zinc-400 [overflow-wrap:anywhere]" title={path}>
               {subtitle || path}
             </code>
-          </div>
+          )}
         </div>
-        <div className="order-last flex w-full gap-0.5 rounded-lg border border-ink/8 bg-ink/[0.03] p-0.5 sm:order-none sm:w-auto">
+        <div className={`flex gap-0.5 rounded-lg border border-ink/8 bg-ink/[0.03] p-0.5 ${compact ? "order-last col-span-full" : "shrink-0"}`}>
           <button
             type="button"
             aria-pressed={gui}
-            className="action min-h-8 flex-1 rounded-md px-2.5 text-xs"
+            className="action min-h-8 flex-1 rounded-md px-2.5 text-[13px]"
             onClick={() => navigate(kind, "edit")}
           >
             <SlidersHorizontal size={14} />
@@ -273,27 +295,28 @@ export function ResourceEditorHeader({
           <button
             type="button"
             aria-pressed={!gui}
-            className="action min-h-8 flex-1 rounded-md px-2.5 text-xs"
+            className="action min-h-8 flex-1 rounded-md px-2.5 text-[13px]"
             onClick={() => navigate(kind, "code")}
           >
             <Code2 size={14} />
             {sourceLabel(kind)}
           </button>
         </div>
-        {extra}
-        {(kind === "items" || kind === "blocks" || kind === "entities") && (
-          <ResourceLanguages key={path} path={path} navigate={navigate} />
+        {!compact && actions()}
+        {(compact || kind !== "manifests") && (
+          <ResourceMenu key={path} {...resource} actions={compact ? actions : undefined} />
         )}
-        <EditorAI kind={ai} path={path} />
-        {kind !== "manifests" && <ResourceMenu key={path} {...resource} />}
       </div>
     </div>
   );
 }
 
-function ResourceMenu(resource: Resource) {
+function ResourceMenu({ actions, ...resource }: Resource & {
+  actions?: (close: () => void) => ReactNode;
+}) {
   const [open, setOpen] = useState(false);
-  const label = labels[resource.kind] + "操作";
+  const label = actions ? "更多操作" : labels[resource.kind] + "操作";
+  const close = () => setOpen(false);
   return (
     <>
       <button
@@ -306,7 +329,7 @@ function ResourceMenu(resource: Resource) {
       >
         <Ellipsis size={17} />
       </button>
-      {open && <ResourceDialog {...resource} onClose={() => setOpen(false)} />}
+      {open && <ResourceDialog {...resource} onClose={close} actions={actions?.(close)} />}
     </>
   );
 }
@@ -317,7 +340,8 @@ function ResourceDialog({
   title,
   navigate,
   onClose,
-}: Resource & { onClose: () => void }) {
+  actions,
+}: Resource & { onClose: () => void; actions?: ReactNode }) {
   const [mode, setMode] = useState<"menu" | "delete" | "copy" | "save">("menu");
   const snapshot = useProjectStore((s) => s.snapshot);
   const references = useProjectStore((s) => s.references);
@@ -375,6 +399,11 @@ function ResourceDialog({
       <Panel title={label + "操作"} layout="confirm" onClose={onClose}>
         <div className="grid gap-1 p-3">
           {identity}
+          {actions && (
+            <div className="grid gap-1 border-b border-ink/8 pb-1 [&>.action]:justify-start [&>.action]:px-2.5 [&>.action]:text-sm [&>.action>span]:inline">
+              {actions}
+            </div>
+          )}
           {nodes?.length ? (
             <button type="button" className="action justify-start" onClick={() => go("references")}>
               <Network size={16} />
@@ -408,14 +437,16 @@ function ResourceDialog({
             <FolderClosed size={16} />
             在项目文件中查看
           </button>
-          <button
-            type="button"
-            className="action danger justify-start"
-            onClick={() => setMode("delete")}
-          >
-            <Trash2 size={16} />
-            删除{label}
-          </button>
+          {kind !== "manifests" && (
+            <button
+              type="button"
+              className="action danger justify-start"
+              onClick={() => setMode("delete")}
+            >
+              <Trash2 size={16} />
+              删除{label}
+            </button>
+          )}
         </div>
       </Panel>
     );

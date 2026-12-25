@@ -75,9 +75,9 @@ export function ResourceLanguages({ path, navigate }: { path: string; navigate: 
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button type="button" className="action gap-1 px-2 text-xs" onClick={() => setOpen(true)}>
+      <button type="button" className="action gap-1 px-2 text-[13px]" title="编辑当前资源的多语言名称" onClick={() => setOpen(true)}>
         <Languages size={16} />
-        多语言
+        名称翻译
       </button>
       {open && <ResourceNames path={path} navigate={navigate} close={() => setOpen(false)} />}
     </>

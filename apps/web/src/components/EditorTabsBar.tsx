@@ -20,15 +20,7 @@ const titles = {
   rename: "重命名文件",
   definition: "跳转到定义",
 };
-const tool = "action min-h-8 rounded-md px-2 text-xs text-zinc-400";
-
-function shortcutPriority(path: string) {
-  if (/\.png$/i.test(path)) return 0;
-  if (/^(BP\/recipes|RP\/models)\//i.test(path)) return 1;
-  if (path.endsWith("/zh_CN.lang")) return 2;
-  if (/\.lang$/i.test(path)) return 4;
-  return 3;
-}
+const tool = "action min-h-8 rounded-md px-2 text-[13px] text-zinc-300";
 
 export function EditorTabsBar({
   controller,
@@ -48,25 +40,12 @@ export function EditorTabsBar({
   const [picker, setPicker] = useState<Picker | null>(null);
   const [related, setRelated] = useState(false);
   const [scope, setScope] = useState<SearchScope>("全部");
-  const ready = useProjectStore((s) => s.analysisStatus === "ready");
-  const inline = !!current && /^BP\/(items|blocks|entities)\//i.test(current);
-  const needsDirectory = picker === "files" || related || inline;
-  // Refresh inline links with the analysis result, not on every keystroke in the editor.
   const searchSnapshot = picker === "files" || related ? snapshot : null;
   const directory = useMemo<ResourceDirectory>(
     () =>
-      needsDirectory
-        ? resourceDirectory(searchSnapshot ?? useProjectStore.getState().snapshot, references)
-        : new Map(),
-    [needsDirectory, searchSnapshot, references],
+      searchSnapshot ? resourceDirectory(searchSnapshot, references) : new Map(),
+    [searchSnapshot, references],
   );
-  const file = current ? directory.get(current) : undefined;
-  const shortcuts = file
-    ? [...new Set([...file.uses.keys(), ...file.users.keys()])]
-        .filter((path) => snapshot.files[path])
-        .sort((a, b) => shortcutPriority(a) - shortcutPriority(b))
-        .slice(0, 5)
-    : [];
   const [menu, setMenu] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
@@ -305,7 +284,7 @@ export function EditorTabsBar({
                     type="button"
                     title={path}
                     aria-current={selected ? "page" : undefined}
-                    className="flex h-8.5 items-center gap-1.5 pl-3 pr-1 text-xs"
+                    className="flex h-8.5 items-center gap-1.5 pl-3 pr-1 text-[13px]"
                     onClick={() => controller.activate(tab)}
                   >
                     <Icon size={14} />
@@ -326,7 +305,7 @@ export function EditorTabsBar({
               );
             })}
           </nav>
-          {current && !inline && (
+          {current && (
             <button
               type="button"
               className={tool}
@@ -347,50 +326,6 @@ export function EditorTabsBar({
           >
             <Command size={15} />
           </button>
-        </div>
-      )}
-      {inline && (
-        <div className="flex min-w-0 shrink-0 items-center gap-1 border-b border-ink/8 px-2 py-1">
-          <button
-            type="button"
-            className="action min-h-7 shrink-0 px-2 text-xs text-emerald-300"
-            onClick={() => setRelated(true)}
-          >
-            <Link2 size={14} /> 全部关联
-          </button>
-          <div className="flex min-w-0 items-center gap-1 overflow-x-auto">
-            {shortcuts.map((path) => {
-              const entry = modules.find((m) => m.id !== "references" && m.matches(path))!;
-              const Icon = entry.icon;
-              const role = file?.uses.get(path) ?? file?.users.get(path);
-              const resource = snapshot.files[path];
-              return (
-                <button
-                  key={path}
-                  type="button"
-                  title={role + " · " + entry.label + " · " + path}
-                  className="action ghost-outline min-h-7 shrink-0 gap-1 px-2 text-xs"
-                  onClick={() => open(path)}
-                >
-                  {resource?.kind === "binary" && /\.png$/i.test(path) ? (
-                    <img
-                      alt=""
-                      className="size-4 object-contain [image-rendering:pixelated]"
-                      src={"data:image/png;base64," + resource.base64}
-                    />
-                  ) : (
-                    <Icon size={13} />
-                  )}
-                  <span className="max-w-36 truncate">{directory.get(path)?.title}</span>
-                </button>
-              );
-            })}
-            {!shortcuts.length && (
-              <span className="truncate text-xs text-zinc-400">
-                {ready ? "暂无项目内关联资源" : "关联分析尚未完成"}
-              </span>
-            )}
-          </div>
         </div>
       )}
       {related && current && (

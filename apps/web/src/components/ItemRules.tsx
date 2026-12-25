@@ -161,7 +161,7 @@ function BlockChoice({
       <div className="flex min-w-0 gap-1.5">
         <button
           type="button"
-          className="action ghost-outline px-2.5 text-xs"
+          className="action ghost-outline px-2.5 text-[13px]"
           onClick={() => set("minecraft:stone")}
         >
           改用方块
@@ -191,7 +191,7 @@ function BlockChoice({
       {allowTag && (
         <button
           type="button"
-          className="action ghost-outline px-2.5 text-xs"
+          className="action ghost-outline px-2.5 text-[13px]"
           onClick={() => set({ tags: "q.any_tag('stone')" })}
         >
           改用标签
@@ -251,7 +251,7 @@ function itemChoice(
       )}
       <button
         type="button"
-        className="action ghost-outline px-2.5 text-xs"
+        className="action ghost-outline px-2.5 text-[13px]"
         onClick={() =>
           change(tag ? "minecraft:iron_ingot" : { tags: "q.any_tag('minecraft:planks')" })
         }
@@ -301,7 +301,7 @@ function IconChoices({ value, change }: { value: unknown; change: (v: unknown) =
 
   return (
     <div className="grid gap-2.5">
-      <label className="grid gap-1.5 text-xs font-medium text-zinc-400">
+      <label className="grid gap-1.5 text-[13px] font-medium text-zinc-300">
         {labels.default}
         <input
           className="control w-full"
@@ -314,7 +314,7 @@ function IconChoices({ value, change }: { value: unknown; change: (v: unknown) =
       <div className="grid gap-2">
         <button
           type="button"
-          className="inline-flex w-fit items-center gap-1 text-xs text-zinc-400 transition-colors hover:text-zinc-200 disabled:cursor-default disabled:hover:text-zinc-400"
+          className="inline-flex w-fit items-center gap-1 text-[13px] text-zinc-300 transition-colors hover:text-zinc-200 disabled:cursor-default disabled:hover:text-zinc-400"
           aria-expanded={expanded}
           disabled={hasExtraValue}
           onClick={() => setShowExtra((prev) => !prev)}
@@ -325,7 +325,7 @@ function IconChoices({ value, change }: { value: unknown; change: (v: unknown) =
         {expanded && (
           <div className="grid gap-2.5 sm:grid-cols-2">
             {extraSlots.map((slot) => (
-              <label className="grid gap-1.5 text-xs font-medium text-zinc-400" key={slot}>
+              <label className="grid gap-1.5 text-[13px] font-medium text-zinc-300" key={slot}>
                 {labels[slot] ?? slot}
                 <input
                   className="control w-full"
@@ -363,7 +363,7 @@ function numericGroup(field: ComponentFieldSpec, value: unknown, change: (v: unk
     return (
       <button
         type="button"
-        className="action ghost-outline w-full justify-center text-xs"
+        className="action ghost-outline w-full justify-center text-[13px]"
         onClick={() => change(defaults)}
       >
         <Plus size={14} />
@@ -372,7 +372,7 @@ function numericGroup(field: ComponentFieldSpec, value: unknown, change: (v: unk
     );
   }
   return (
-    <div className="grid gap-2.5 rounded-lg border border-ink/8 bg-zinc-950/45 p-2.5 text-xs">
+    <div className="grid gap-2.5 rounded-lg border border-ink/8 bg-zinc-950/45 p-2.5 text-[13px]">
       <div className={`grid gap-2 ${conditions ? "grid-cols-1 sm:grid-cols-3" : "grid-cols-2"}`}>
         {Object.entries(defaults).map(([key, def]) => (
           <label key={key} className="grid min-w-0 gap-1 text-zinc-400">
@@ -393,7 +393,7 @@ function numericGroup(field: ComponentFieldSpec, value: unknown, change: (v: unk
       <div className="flex justify-end">
         <button
           type="button"
-          className="text-xs text-zinc-400 transition-colors hover:text-zinc-200"
+          className="text-[13px] text-zinc-400 transition-colors hover:text-zinc-200"
           onClick={() => change(undefined)}
         >
           {conditions ? "关闭此效果" : "恢复默认范围"}
@@ -500,8 +500,8 @@ export function ItemRules({
           <label
             className={
               stacked
-                ? "grid min-w-0 gap-1 text-xs text-zinc-400"
-                : "flex items-center justify-between gap-2 text-xs text-zinc-400"
+                ? "grid min-w-0 gap-1 text-[13px] text-zinc-300"
+                : "flex items-center justify-between gap-2 text-[13px] text-zinc-400"
             }
           >
             <span>{label}</span>
@@ -530,7 +530,7 @@ export function ItemRules({
             <div className="grid min-w-0 flex-1 gap-2">
               {key === "destroy_speeds" ? (
                 <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_7.5rem] sm:items-end">
-                  <div className="grid min-w-0 gap-1 text-xs text-zinc-400">
+                  <div className="grid min-w-0 gap-1 text-[13px] text-zinc-300">
                     <span>方块或标签</span>
                     <BlockChoice value={row.block} set={(block) => patch({ block })} allowTag />
                   </div>
@@ -548,7 +548,7 @@ export function ItemRules({
                       {items.length > 1 && (
                         <button
                           type="button"
-                          className="action ghost-outline px-2 text-xs text-zinc-400 hover:text-red-300"
+                          className="action ghost-outline px-2 text-[13px] text-zinc-400 hover:text-red-300"
                           onClick={() => patch({ items: items.filter((_, j) => i !== j) })}
                         >
                           移除
@@ -559,7 +559,7 @@ export function ItemRules({
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
                     <button
                       type="button"
-                      className="action ghost-outline min-h-8 px-2.5 text-xs"
+                      className="action ghost-outline min-h-8 px-2.5 text-[13px]"
                       onClick={() => patch({ items: [...items, "minecraft:diamond"] })}
                     >
                       <Plus size={13} />
@@ -571,7 +571,7 @@ export function ItemRules({
               ) : key === "ammunition" ? (
                 <>
                   {itemChoice(row.item, (item) => patch({ item }), "弹药 ID")}
-                  <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-zinc-300">
+                  <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-[13px] text-zinc-300">
                     {Object.entries({
                       search_inventory: "搜索背包",
                       use_offhand: "使用副手",
@@ -602,7 +602,7 @@ export function ItemRules({
               ) : key === "durability_thresholds" ? (
                 <div className="grid gap-2 sm:grid-cols-3">
                   {amount("durability", "剩余耐久不超过", true)}
-                  <label className="grid min-w-0 gap-1 text-xs text-zinc-400">
+                  <label className="grid min-w-0 gap-1 text-[13px] text-zinc-300">
                     粒子效果
                     <select
                       className="control w-full"
@@ -616,7 +616,7 @@ export function ItemRules({
                       ))}
                     </select>
                   </label>
-                  <label className="grid min-w-0 gap-1 text-xs text-zinc-400">
+                  <label className="grid min-w-0 gap-1 text-[13px] text-zinc-300">
                     音效事件
                     <input
                       className="control w-full"
@@ -648,7 +648,7 @@ export function ItemRules({
           </div>
         );
       })}
-      <button type="button" className="action ghost-outline w-full justify-center text-xs" onClick={add}>
+      <button type="button" className="action ghost-outline w-full justify-center text-[13px]" onClick={add}>
         <Plus size={14} />
         添加{field.label}
       </button>

@@ -307,7 +307,7 @@ export function Sidebar({ active, navigate, focused }: NavigationProps & { focus
         <button
           type="button"
           aria-expanded={isOpen}
-          className={`action min-h-8 w-full justify-start gap-1.5 px-2 text-xs ${
+          className={`action min-h-8 w-full justify-start gap-1.5 px-2 text-[13px] ${
             hasActive ? "text-emerald-300" : "text-zinc-300"
           }`}
           onClick={() => toggleGroup(group.id)}
@@ -320,12 +320,12 @@ export function Sidebar({ active, navigate, focused }: NavigationProps & { focus
           <span className="min-w-0 flex-1 truncate text-left font-medium">{group.label}</span>
           {total > 0 ? (
             <span
-              className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium tabular-nums ${countPillClass}`}
+              className={`shrink-0 rounded-full px-1.5 py-0.5 text-[13px] font-medium tabular-nums ${countPillClass}`}
             >
               {total}
             </span>
           ) : (
-            <span className="shrink-0 text-[10px] tabular-nums text-zinc-500">
+            <span className="shrink-0 text-[13px] tabular-nums text-zinc-400">
               {group.entries.length}
             </span>
           )}
@@ -342,7 +342,7 @@ export function Sidebar({ active, navigate, focused }: NavigationProps & { focus
                   title={`${label}${isDual ? "（支持 BP/RP）" : ""}${count ? ` (${count})` : ""}`}
                   aria-label={label}
                   aria-pressed={active?.id === id}
-                  className={`action nav-item min-h-7.5 w-full justify-start gap-2 px-2 text-xs ${
+                  className={`action nav-item min-h-7.5 w-full justify-start gap-2 px-2 text-[13px] ${
                     count > 0 || active?.id === id ? "" : "text-zinc-400"
                   }`}
                   onClick={() => navigate(id)}
@@ -350,7 +350,7 @@ export function Sidebar({ active, navigate, focused }: NavigationProps & { focus
                   <Icon size={14} className="shrink-0" />
                   <span className="min-w-0 flex-1 truncate text-left">{label}</span>
                   {count > 0 && (
-                    <span className="shrink-0 text-[11px] font-normal tabular-nums text-zinc-400">
+                    <span className="shrink-0 text-[13px] font-normal tabular-nums text-zinc-400">
                       {count}
                     </span>
                   )}
@@ -398,7 +398,7 @@ export function Sidebar({ active, navigate, focused }: NavigationProps & { focus
               role="tab"
               aria-selected={packFilter === key}
               onClick={() => setPackFilter(key)}
-              className={`rounded-md py-1 text-xs font-medium transition-colors ${
+              className={`rounded-md py-1 text-[13px] font-medium transition-colors ${
                 packFilter === key
                   ? key === "rp"
                     ? "bg-sky-400/15 text-sky-300"
@@ -422,7 +422,7 @@ export function Sidebar({ active, navigate, focused }: NavigationProps & { focus
             onChange={(e) => setQuery(e.target.value)}
             placeholder="筛选模块…"
             aria-label="筛选导航模块"
-            className="control min-h-8 w-full py-1 pr-7 pl-7.5 text-xs"
+            className="control min-h-8 w-full py-1 pr-7 pl-7.5 text-[13px]"
           />
           {query && (
             <button
@@ -464,7 +464,7 @@ export function Sidebar({ active, navigate, focused }: NavigationProps & { focus
                       {packs[pack].badge}
                     </span>
                     {typeof count === "number" && count > 0 && (
-                      <span className="shrink-0 text-[11px] font-normal tabular-nums text-zinc-400">
+                      <span className="shrink-0 text-[13px] font-normal tabular-nums text-zinc-400">
                         {count}
                       </span>
                     )}
@@ -472,7 +472,7 @@ export function Sidebar({ active, navigate, focused }: NavigationProps & { focus
                 );
               })
             ) : (
-              <p className="px-2.5 py-4 text-center text-xs text-zinc-500">没有匹配的模块</p>
+              <p className="px-2.5 py-4 text-center text-[13px] text-zinc-400">没有匹配的模块</p>
             )}
           </div>
         ) : (
@@ -483,8 +483,8 @@ export function Sidebar({ active, navigate, focused }: NavigationProps & { focus
                   <span className="rounded bg-emerald-400/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-300">
                     BP
                   </span>
-                  <h2 className="text-xs font-semibold text-zinc-200">行为包</h2>
-                  <span className="ml-auto text-[10px] tabular-nums text-zinc-500">
+                  <h2 className="text-[13px] font-semibold text-zinc-200">行为包</h2>
+                  <span className="ml-auto text-[13px] tabular-nums text-zinc-400">
                     {bpFiles} 文件
                   </span>
                 </div>
@@ -503,7 +503,7 @@ export function Sidebar({ active, navigate, focused }: NavigationProps & { focus
                       <Icon size={15} className="shrink-0" />
                       <span className="min-w-0 flex-1 truncate text-left">{label}</span>
                       {typeof count === "number" && count > 0 && (
-                        <span className="shrink-0 text-[11px] font-normal tabular-nums text-zinc-400">
+                        <span className="shrink-0 text-[13px] font-normal tabular-nums text-zinc-400">
                           {count}
                         </span>
                       )}
@@ -522,8 +522,8 @@ export function Sidebar({ active, navigate, focused }: NavigationProps & { focus
                   <span className="rounded bg-sky-400/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-sky-300">
                     RP
                   </span>
-                  <h2 className="text-xs font-semibold text-zinc-200">资源包</h2>
-                  <span className="ml-auto text-[10px] tabular-nums text-zinc-500">
+                  <h2 className="text-[13px] font-semibold text-zinc-200">资源包</h2>
+                  <span className="ml-auto text-[13px] tabular-nums text-zinc-400">
                     {rpFiles} 文件
                   </span>
                 </div>
@@ -542,7 +542,7 @@ export function Sidebar({ active, navigate, focused }: NavigationProps & { focus
                       <Icon size={15} className="shrink-0" />
                       <span className="min-w-0 flex-1 truncate text-left">{label}</span>
                       {typeof count === "number" && count > 0 && (
-                        <span className="shrink-0 text-[11px] font-normal tabular-nums text-zinc-400">
+                        <span className="shrink-0 text-[13px] font-normal tabular-nums text-zinc-400">
                           {count}
                         </span>
                       )}
@@ -557,11 +557,11 @@ export function Sidebar({ active, navigate, focused }: NavigationProps & { focus
 
             <div className="mt-2.5 space-y-0.5 border-t border-ink/7 pt-2.5">
               <div className="mb-1 flex items-center justify-between px-2">
-                <h2 className="text-[11px] font-medium tracking-wide text-zinc-400">通用与工具</h2>
+                <h2 className="text-[13px] font-medium tracking-wide text-zinc-400">通用与工具</h2>
                 {openGroups.size > 0 && (
                   <button
                     type="button"
-                    className="text-[11px] text-zinc-500 transition-colors hover:text-zinc-200"
+                    className="text-[13px] text-zinc-400 transition-colors hover:text-zinc-200"
                     onClick={() => setOpenGroups(new Set())}
                   >
                     全部收起
@@ -584,7 +584,7 @@ export function Sidebar({ active, navigate, focused }: NavigationProps & { focus
                     <Icon size={15} className="shrink-0" />
                     <span className="min-w-0 flex-1 truncate text-left">{label}</span>
                     {typeof count === "number" && count > 0 && (
-                      <span className="shrink-0 text-[11px] font-normal tabular-nums text-zinc-400">
+                      <span className="shrink-0 text-[13px] font-normal tabular-nums text-zinc-400">
                         {count}
                       </span>
                     )}
@@ -699,7 +699,7 @@ export function MobileNavigation({
             key={id}
             onClick={click}
             aria-current={selected ? "page" : undefined}
-            className={`relative flex flex-col items-center justify-center gap-1 py-2 text-xs transition-colors ${selected ? "font-semibold text-emerald-300" : "text-zinc-400 hover:text-zinc-200"}`}
+            className={`relative flex flex-col items-center justify-center gap-1 py-2 text-[13px] transition-colors ${selected ? "font-semibold text-emerald-300" : "text-zinc-400 hover:text-zinc-200"}`}
           >
             {selected && <span className="absolute top-0 h-0.5 w-8 rounded-full bg-emerald-400" />}
             <Icon size={20} strokeWidth={selected ? 2.4 : 1.8} />
@@ -748,7 +748,7 @@ export function MobileNavigation({
                               <Icon size={18} />
                               <span className="min-w-0 flex-1 truncate text-left">{label}</span>
                               {count > 0 && (
-                                <span className="text-xs tabular-nums text-zinc-400">{count}</span>
+                                <span className="text-[13px] tabular-nums text-zinc-400">{count}</span>
                               )}
                             </button>
                             {canCreateModule(id) && (
@@ -768,7 +768,7 @@ export function MobileNavigation({
                 ) : (
                   <>
                     <div className="space-y-1.5">
-                      <h3 className="px-1 text-xs font-medium text-zinc-400">
+                      <h3 className="px-1 text-[13px] font-medium text-zinc-400">
                         {activeCoreGroup.label}
                       </h3>
                       {activeCoreGroup.entries.map(({ id, icon: Icon, label }) => {
@@ -784,7 +784,7 @@ export function MobileNavigation({
                               <Icon size={18} />
                               <span className="min-w-0 flex-1 truncate text-left">{label}</span>
                               {count > 0 && (
-                                <span className="text-xs tabular-nums text-zinc-400">{count}</span>
+                                <span className="text-[13px] tabular-nums text-zinc-400">{count}</span>
                               )}
                             </button>
                             {canCreateModule(id) && (
@@ -802,7 +802,7 @@ export function MobileNavigation({
                       })}
                     </div>
                     <div className="space-y-1.5 border-t border-ink/8 pt-2">
-                      <h3 className="px-1 text-xs font-medium text-zinc-400">更多模块</h3>
+                      <h3 className="px-1 text-[13px] font-medium text-zinc-400">更多模块</h3>
                       {activeAdvancedGroups.map((group) => {
                         const isOpen = openGroup === group.id;
                         const total = groupCounts.get(group.id) ?? 0;
@@ -822,7 +822,7 @@ export function MobileNavigation({
                               {total > 0 ? (
                                 <span className="chip text-emerald-300 tabular-nums">{total}</span>
                               ) : (
-                                <span className="text-xs text-zinc-500">
+                                <span className="text-[13px] text-zinc-400">
                                   {group.entries.length} 项
                                 </span>
                               )}
@@ -844,7 +844,7 @@ export function MobileNavigation({
                                           {label}
                                         </span>
                                         {count > 0 && (
-                                          <span className="text-xs tabular-nums text-zinc-400">
+                                          <span className="text-[13px] tabular-nums text-zinc-400">
                                             {count}
                                           </span>
                                         )}
@@ -877,7 +877,7 @@ export function MobileNavigation({
               <>
                 {sharedConfigGroup && (
                   <div className="space-y-1.5">
-                    <h3 className="px-1 text-xs font-medium text-zinc-400">双包通用配置</h3>
+                    <h3 className="px-1 text-[13px] font-medium text-zinc-400">双包通用配置</h3>
                     {sharedConfigGroup.entries.map(({ id, icon: Icon, label }) => {
                       const count = counts.get(id) ?? 0;
                       return (
@@ -891,7 +891,7 @@ export function MobileNavigation({
                           <Icon size={18} />
                           <span className="flex-1 text-left">{label}</span>
                           {count > 0 && (
-                            <span className="text-xs tabular-nums text-zinc-400">{count}</span>
+                            <span className="text-[13px] tabular-nums text-zinc-400">{count}</span>
                           )}
                         </button>
                       );
@@ -899,7 +899,7 @@ export function MobileNavigation({
                   </div>
                 )}
                 <div className="space-y-1.5 border-t border-ink/8 pt-2">
-                  <h3 className="px-1 text-xs font-medium text-zinc-400">开发工具</h3>
+                  <h3 className="px-1 text-[13px] font-medium text-zinc-400">开发工具</h3>
                   <button type="button" className="action w-full justify-start"
                     onClick={() => { closeMenu(); onSearch(); }}>
                     <Search size={18} /> 项目搜索

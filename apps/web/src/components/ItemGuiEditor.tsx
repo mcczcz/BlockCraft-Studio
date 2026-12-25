@@ -44,6 +44,25 @@ const CATEGORY_FILTER_LIST: Array<{ id: "all" | ComponentCategory; label: string
   ),
 ];
 
+const COMMON_COMPONENTS = new Set([
+  "minecraft:max_stack_size",
+  "minecraft:damage",
+  "minecraft:durability",
+  "minecraft:wearable",
+  "minecraft:food",
+]);
+
+function matchesComponent(id: string, query: string) {
+  const q = query.trim().toLowerCase();
+  if (!q || id.toLowerCase().includes(q)) return true;
+  const spec = getItemComponentSpec(id);
+  return spec && (
+    spec.label.toLowerCase().includes(q) ||
+    spec.summary.toLowerCase().includes(q) ||
+    spec.fields.some((f) => f.label.toLowerCase().includes(q) || f.key.toLowerCase().includes(q))
+  );
+}
+
 function readFieldValue(spec: BedrockComponentSpec, rawValue: unknown, field: ComponentFieldSpec) {
   if (field.type === "icons") return rawValue;
   if (rawValue && typeof rawValue === "object") {
@@ -147,7 +166,7 @@ function SwitchControl({
       role="switch"
       aria-checked={checked}
       onClick={onToggle}
-      className={`inline-flex shrink-0 items-center gap-2 rounded-full border px-2 py-1 text-xs font-medium transition-colors ${
+      className={`inline-flex shrink-0 items-center gap-2 rounded-full border px-2 py-1 text-[13px] font-medium transition-colors ${
         checked
           ? "border-emerald-500/40 bg-emerald-500/12 text-emerald-300"
           : "border-ink/10 bg-ink/[0.03] text-zinc-400 hover:border-ink/18"
@@ -204,7 +223,7 @@ function NumberControl({
         }}
       />
       {field.unit && (
-        <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-xs text-zinc-400">
+        <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-[13px] text-zinc-400">
           {field.unit}
         </span>
       )}
@@ -228,6 +247,8 @@ export function ItemGuiEditor({
   const [pickerOpen, setPickerOpen] = useState(false);
   const [recipeOpen, setRecipeOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [attachedQuery, setAttachedQuery] = useState("");
+  const [attachedCategory, setAttachedCategory] = useState("all");
   const [categoryFilter, setCategoryFilter] = useState<"all" | ComponentCategory>("all");
 
   const [pendingRemoval, setPendingRemoval] = useState<string | null>(null);
@@ -240,7 +261,7 @@ export function ItemGuiEditor({
         <button
           type="button"
           onClick={onSwitchToCode}
-          className="flex items-center gap-1.5 rounded bg-zinc-800 px-3 py-1.5 text-xs hover:bg-zinc-700"
+          className="flex items-center gap-1.5 rounded bg-zinc-800 px-3 py-1.5 text-[13px] hover:bg-zinc-700"
         >
           <Code2 className="h-3.5 w-3.5" />
           切换到代码视图修复
@@ -259,19 +280,21 @@ export function ItemGuiEditor({
     (issue) => issue.path === filePath && issue.pointer?.startsWith("/minecraft:item/components/"),
   );
 
-  const filteredCatalog = ITEM_COMPONENT_CATALOG.filter((spec) => {
-    if (categoryFilter !== "all" && spec.category !== categoryFilter) {
-      return false;
-    }
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      spec.label.toLowerCase().includes(q) ||
-      spec.id.toLowerCase().includes(q) ||
-      spec.summary.toLowerCase().includes(q) ||
-      spec.fields.some((f) => f.label.includes(q) || f.key.includes(q))
-    );
-  });
+  const filteredCatalog = ITEM_COMPONENT_CATALOG.filter(
+    (spec) => (categoryFilter === "all" || spec.category === categoryFilter) &&
+      matchesComponent(spec.id, searchQuery),
+  );
+  const categories = new Set(attachedIds.map((id) => getItemComponentSpec(id)?.category ?? "other"));
+  const filtering = attachedQuery !== "" || attachedCategory !== "all";
+  const visibleIds = attachedIds.filter((id) =>
+    (attachedCategory === "all" || (getItemComponentSpec(id)?.category ?? "other") === attachedCategory) &&
+    matchesComponent(id, attachedQuery),
+  );
+
+  function clearFilters() {
+    setAttachedQuery("");
+    setAttachedCategory("all");
+  }
 
   function handleAddComponent(spec: BedrockComponentSpec) {
     setItemComponentValue(
@@ -281,6 +304,8 @@ export function ItemGuiEditor({
         ? { tags: [namespace + ":material"] }
         : structuredClone(spec.defaultValue),
     );
+    clearFilters();
+    setCollapsed((prev) => ({ ...prev, [spec.id]: false }));
     setPickerOpen(false);
   }
 
@@ -295,7 +320,7 @@ export function ItemGuiEditor({
               <span className="chip font-mono">v{doc.formatVersion}</span>
             </div>
             {doc.formatVersion !== TARGET_FORMAT_VERSION && (
-              <p className="rounded-lg border border-amber-400/25 bg-amber-400/5 px-2.5 py-1.5 text-xs text-amber-300">
+              <p className="rounded-lg border border-amber-400/25 bg-amber-400/5 px-2.5 py-1.5 text-[13px] text-amber-300">
                 组件目录使用 {TARGET_FORMAT_VERSION}，部分字段可能不兼容。
               </p>
             )}
@@ -303,7 +328,7 @@ export function ItemGuiEditor({
             <div className="grid grid-cols-2 gap-1.5">
               <button
                 type="button"
-                className="action ghost-outline min-h-8 px-2 text-xs text-emerald-300"
+                className="action ghost-outline min-h-8 px-2 text-[13px] text-emerald-300"
                 title={`引用关系 · ${recipeCount} 份产出配方 · ${uses} 处用途`}
                 onClick={onReferences}
               >
@@ -311,7 +336,7 @@ export function ItemGuiEditor({
               </button>
               <button
                 type="button"
-                className="action ghost-outline min-h-8 px-2 text-xs"
+                className="action ghost-outline min-h-8 px-2 text-[13px]"
                 onClick={() => setRecipeOpen(true)}
               >
                 <Grid3X3 size={14} />
@@ -327,7 +352,7 @@ export function ItemGuiEditor({
             )}
             <div className="grid min-w-0 grid-cols-1 gap-2.5 md:grid-cols-3 lg:grid-cols-1">
               <div className="grid gap-1">
-                <label className="text-xs font-medium text-zinc-400" htmlFor="meta-zh">
+                <label className="text-[13px] font-medium text-zinc-300" htmlFor="meta-zh">
                   中文显示名
                 </label>
                 <input
@@ -341,7 +366,7 @@ export function ItemGuiEditor({
               </div>
 
               <div className="grid gap-1">
-                <label className="text-xs font-medium text-zinc-400" htmlFor="meta-en">
+                <label className="text-[13px] font-medium text-zinc-300" htmlFor="meta-en">
                   英文显示名
                 </label>
                 <input
@@ -355,7 +380,7 @@ export function ItemGuiEditor({
               </div>
 
               <div className="grid gap-1">
-                <label className="text-xs font-medium text-zinc-400" htmlFor="meta-cat">
+                <label className="text-[13px] font-medium text-zinc-300" htmlFor="meta-cat">
                   创造栏分类
                 </label>
                 <select
@@ -378,24 +403,60 @@ export function ItemGuiEditor({
         </div>
         <section className="surface">
           <ItemChoices />
-          <div className="mb-4 flex items-center gap-2">
-            <h2 className="text-base font-semibold">物品组件</h2>
-            <span className="chip">{attachedIds.length}</span>
+          <div className="mb-3 flex items-center gap-2">
+            <h2 className="whitespace-nowrap text-base font-semibold">物品组件</h2>
+            <span className="chip text-[13px]">{filtering ? visibleIds.length + " / " : ""}{attachedIds.length}</span>
             <button
               type="button"
               onClick={() => setPickerOpen(true)}
-              className="action primary ml-auto hidden md:inline-flex"
+              className="action primary ml-auto px-2 text-[13px]"
             >
               <Plus size={16} />
               添加组件
             </button>
           </div>
-          {attachedIds.length === 0 && (
-            <p className="py-6 text-zinc-400">还没有组件，点击「添加组件」开始配置。</p>
+          {(attachedIds.length >= 5 || filtering) && (
+            <div className="mb-3 flex items-center gap-2">
+              <div className="relative min-w-0 flex-1">
+                <Search size={15} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-zinc-400" />
+                <input
+                  type="search"
+                  aria-label="搜索已添加组件"
+                  placeholder="搜索组件或 ID"
+                  className="control w-full pl-9"
+                  value={attachedQuery}
+                  onChange={(e) => setAttachedQuery(e.target.value)}
+                />
+              </div>
+              <select
+                className="control max-w-[43%]"
+                aria-label="已添加组件分类"
+                value={attachedCategory}
+                onChange={(e) => setAttachedCategory(e.target.value)}
+              >
+                <option value="all">全部分类</option>
+                {CATEGORY_FILTER_LIST.map(({ id, label }) =>
+                  id !== "all" && categories.has(id) && <option key={id} value={id}>{label}</option>
+                )}
+                {categories.has("other") && <option value="other">其他</option>}
+              </select>
+            </div>
           )}
-          <div className="space-y-3">
-            {attachedIds.map((componentId) => {
+          {attachedIds.length === 0 ? (
+            <p className="py-6 text-zinc-400">还没有组件，点击「添加组件」开始配置。</p>
+          ) : !visibleIds.length && (
+            <div className="py-4 text-center text-sm text-zinc-300">
+              没有匹配的组件
+              <button type="button" className="action text-emerald-300" onClick={clearFilters}>
+                清除筛选
+              </button>
+            </div>
+          )}
+          <div className="divide-y divide-ink/8 border-t border-ink/8">
+            {visibleIds.map((componentId) => {
               const spec = getItemComponentSpec(componentId);
+              const isCollapsed = collapsed[componentId] ?? !COMMON_COMPONENTS.has(componentId);
+              const toggle = () => setCollapsed((prev) => ({ ...prev, [componentId]: !isCollapsed }));
               const rawValue = doc.components[componentId];
               const pointer =
                 "/minecraft:item/components/" + componentId.replace(/~/g, "~0").replace(/\//g, "~1");
@@ -407,7 +468,7 @@ export function ItemGuiEditor({
                   <p
                     key={index}
                     className={
-                      "rounded-lg border px-3 py-2 text-xs leading-relaxed [overflow-wrap:anywhere] " +
+                      "rounded-lg border px-3 py-2 text-[13px] leading-relaxed [overflow-wrap:anywhere] " +
                       (issue.severity === "error"
                         ? "border-red-400/25 bg-red-400/5 text-red-300"
                         : "border-amber-400/25 bg-amber-400/5 text-amber-300")
@@ -429,7 +490,6 @@ export function ItemGuiEditor({
               );
 
               if (!spec) {
-                const isCollapsed = !!collapsed[componentId];
                 const unknownTitle =
                   componentId === "minecraft:icon"
                     ? "物品图标"
@@ -440,19 +500,17 @@ export function ItemGuiEditor({
                   <div
                     key={componentId}
                     data-component={componentId}
-                    className="overflow-hidden rounded-xl border border-ink/9 bg-zinc-900"
+                    className="min-w-0 py-1"
                   >
                     <div
-                      className={`flex items-center gap-2 bg-ink/[0.025] px-3.5 py-2.5 ${
+                      className={`flex items-center gap-2 px-1 py-1.5 ${
                         isCollapsed ? "" : "border-b border-ink/7"
                       }`}
                     >
                       <button
                         type="button"
                         aria-expanded={!isCollapsed}
-                        onClick={() =>
-                          setCollapsed((prev) => ({ ...prev, [componentId]: !prev[componentId] }))
-                        }
+                        onClick={toggle}
                         className="flex min-w-0 flex-1 items-center gap-2 text-left"
                       >
                         <ChevronDown
@@ -466,7 +524,7 @@ export function ItemGuiEditor({
                             {unknownTitle}
                           </span>
                           {unknownTitle !== componentId && (
-                            <code className="block truncate font-mono text-[11px] text-zinc-400">
+                            <code className="block truncate font-mono text-[13px] text-zinc-400">
                               {componentId}
                             </code>
                           )}
@@ -474,15 +532,15 @@ export function ItemGuiEditor({
                       </button>
                       {remove}
                     </div>
-                    {!!feedback.length && <div className="space-y-2 px-3.5 pt-3">{feedback}</div>}
+                    {!!feedback.length && <div className="space-y-2 px-1 py-2">{feedback}</div>}
                     {!isCollapsed && (
                       <div className="space-y-2.5 p-3.5">
-                        <pre className="overflow-auto rounded-lg bg-zinc-950 p-3 text-xs">
+                        <pre className="overflow-auto rounded-lg bg-zinc-950 p-3 text-[13px]">
                           {JSON.stringify(rawValue, null, 2)}
                         </pre>
                         <button
                           type="button"
-                          className="action ghost-outline min-h-8 text-xs text-emerald-300"
+                          className="action ghost-outline min-h-8 text-[13px] text-emerald-300"
                           onClick={onSwitchToCode}
                         >
                           <Code2 size={14} />在 JSON 中编辑
@@ -514,7 +572,7 @@ export function ItemGuiEditor({
               );
 
               const infoPanel = infoVisible && (
-                <div className="space-y-1 border-t border-ink/7 bg-ink/[0.025] px-3.5 py-2.5 text-xs leading-relaxed text-zinc-400">
+                <div className="space-y-1 border-t border-ink/7 px-1 py-1.5 text-[13px] leading-relaxed text-zinc-300">
                   <p className="text-zinc-300">{spec.summary}</p>
                   {spec.fields.map((field) => (
                     <p key={field.key}>
@@ -535,103 +593,65 @@ export function ItemGuiEditor({
               const singleField = spec.fields.length === 1 ? spec.fields[0] : undefined;
               const isInlineCard = Boolean(singleField && INLINE_CARD_TYPES.has(singleField.type));
 
-              if (isInlineCard && singleField) {
+              let inlineControl;
+              if (isInlineCard && singleField && !isCollapsed) {
                 const val = readFieldValue(spec, rawValue, singleField);
                 const inputId = componentId + "-" + singleField.key;
-                return (
-                  <div
-                    key={componentId}
-                    data-component={componentId}
-                    className="overflow-hidden rounded-xl border border-ink/9 bg-zinc-900"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2.5 px-3.5 py-3">
-                      <div className="min-w-0 flex-1">
-                        <label
-                          htmlFor={inputId}
-                          className="block truncate text-sm font-medium text-zinc-100"
-                        >
-                          {spec.label}
-                        </label>
-                        <code className="block truncate font-mono text-[11px] text-zinc-400">
-                          {spec.id}
-                        </code>
-                      </div>
-                      <div
-                        className={`flex items-center gap-1.5 ${
-                          singleField.type === "enum"
-                            ? "w-full sm:w-auto sm:justify-end"
-                            : "shrink-0"
-                        }`}
+                inlineControl = (
+                  <div className="order-last flex w-full items-center sm:order-none sm:w-auto">
+                    <label className="sr-only" htmlFor={inputId}>{spec.label}</label>
+                    {singleField.type === "boolean" && (
+                      <SwitchControl
+                        id={inputId}
+                        checked={Boolean(val)}
+                        onToggle={() => updateField(singleField, !val)}
+                      />
+                    )}
+                    {(singleField.type === "integer" || singleField.type === "number") && (
+                      <NumberControl
+                        id={inputId}
+                        field={singleField}
+                        value={val}
+                        className="w-full sm:w-36"
+                        onChange={(num) => updateField(singleField, num)}
+                      />
+                    )}
+                    {singleField.type === "enum" && (
+                      <select
+                        id={inputId}
+                        className="control min-w-0 flex-1 sm:w-48 sm:flex-none"
+                        value={typeof val === "string" ? val : ""}
+                        onChange={(e) => updateField(singleField, e.target.value)}
                       >
-                        {singleField.type === "boolean" && (
-                          <SwitchControl
-                            id={inputId}
-                            checked={Boolean(val)}
-                            onToggle={() => updateField(singleField, !val)}
-                          />
+                        {!singleField.options?.some((opt) => opt.value === val) && (
+                          <option disabled value={typeof val === "string" ? val : ""}>
+                            {typeof val === "string" && val ? val : "请选择"}
+                          </option>
                         )}
-                        {(singleField.type === "integer" || singleField.type === "number") && (
-                          <NumberControl
-                            id={inputId}
-                            field={singleField}
-                            value={val}
-                            className="w-28 sm:w-36"
-                            onChange={(num) => updateField(singleField, num)}
-                          />
-                        )}
-                        {singleField.type === "enum" && (
-                          <select
-                            id={inputId}
-                            className="control min-w-0 flex-1 sm:w-48 sm:flex-none"
-                            value={typeof val === "string" ? val : ""}
-                            onChange={(e) => updateField(singleField, e.target.value)}
-                          >
-                            {!singleField.options?.some((opt) => opt.value === val) && (
-                              <option disabled value={typeof val === "string" ? val : ""}>
-                                {typeof val === "string" && val ? val : "请选择"}
-                              </option>
-                            )}
-                            {singleField.options?.map((opt) => (
-                              <option key={opt.value} value={opt.value}>
-                                {opt.label}
-                              </option>
-                            ))}
-                          </select>
-                        )}
-                        <div className="flex shrink-0 items-center gap-0.5 pl-1">
-                          {infoButton}
-                          {remove}
-                        </div>
-                      </div>
-                    </div>
-                    {infoPanel}
-                    {!!feedback.length && (
-                      <div className="space-y-2 border-t border-ink/7 px-3.5 py-2.5">{feedback}</div>
+                        {singleField.options?.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
                     )}
                   </div>
                 );
               }
 
-              const isCollapsed = !!collapsed[componentId];
               const fieldSpans = computeFieldSpans(spec.fields);
 
               return (
                 <div
                   key={componentId}
                   data-component={componentId}
-                  className="overflow-hidden rounded-xl border border-ink/9 bg-zinc-900"
+                  className="min-w-0 py-1"
                 >
-                  <div
-                    className={`flex items-center gap-2 bg-ink/[0.025] px-3.5 py-2.5 ${
-                      isCollapsed && !infoVisible ? "" : "border-b border-ink/7"
-                    }`}
-                  >
+                  <div className="flex flex-wrap items-center gap-2 px-1 py-1.5">
                     <button
                       type="button"
                       aria-expanded={!isCollapsed}
-                      onClick={() =>
-                        setCollapsed((prev) => ({ ...prev, [componentId]: !prev[componentId] }))
-                      }
+                      onClick={toggle}
                       className="flex min-w-0 flex-1 items-center gap-2 text-left"
                     >
                       <ChevronDown
@@ -642,30 +662,21 @@ export function ItemGuiEditor({
                       />
                       <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5">
                         <span className="text-sm font-semibold text-zinc-100">{spec.label}</span>
-                        <code className="truncate font-mono text-[11px] text-zinc-400">
+                        <code className="truncate font-mono text-[13px] text-zinc-400">
                           {spec.id}
                         </code>
                       </div>
                     </button>
+                    {inlineControl}
                     <div className="flex shrink-0 items-center gap-0.5">
                       {infoButton}
                       {remove}
                     </div>
                   </div>
-                  {infoVisible && (
-                    <div className="space-y-1 border-b border-ink/7 bg-emerald-500/[0.04] px-3.5 py-2.5 text-xs leading-relaxed text-zinc-400">
-                      <p className="text-zinc-300">{spec.summary}</p>
-                      {spec.fields.map((field) => (
-                        <p key={field.key}>
-                          <span className="font-medium text-zinc-300">{field.label}</span> ·{" "}
-                          {field.description}
-                        </p>
-                      ))}
-                    </div>
-                  )}
-                  {!!feedback.length && <div className="space-y-2 px-3.5 pt-3">{feedback}</div>}
-                  {!isCollapsed && (
-                    <div className="p-3.5">
+                  {infoPanel}
+                  {!!feedback.length && <div className="space-y-2 px-1 py-2">{feedback}</div>}
+                  {!isCollapsed && !isInlineCard && (
+                    <div className="px-1 pt-1.5 pb-3">
                       {singleField ? (
                         (() => {
                           const val = readFieldValue(spec, rawValue, singleField);
@@ -684,7 +695,7 @@ export function ItemGuiEditor({
                             return (
                               <label
                                 htmlFor={inputId}
-                                className="grid gap-1.5 text-xs font-medium text-zinc-400"
+                                className="grid gap-1.5 text-[13px] font-medium text-zinc-300"
                               >
                                 {singleField.label}
                                 <input
@@ -700,7 +711,7 @@ export function ItemGuiEditor({
                           }
                           return (
                             <div className="grid gap-1.5">
-                              <span className="text-xs font-medium text-zinc-400">
+                              <span className="text-[13px] font-medium text-zinc-300">
                                 {singleField.label}
                               </span>
                               <ItemRules
@@ -722,7 +733,7 @@ export function ItemGuiEditor({
                             if (!SCALAR_TYPES.has(field.type)) {
                               return (
                                 <div key={field.key} className={`grid min-w-0 gap-1.5 ${spanClass}`}>
-                                  <span className="text-xs font-medium text-zinc-400">
+                                  <span className="text-[13px] font-medium text-zinc-300">
                                     {field.label}
                                   </span>
                                   <ItemRules
@@ -760,7 +771,7 @@ export function ItemGuiEditor({
                               <div key={field.key} className={`grid min-w-0 gap-1.5 ${spanClass}`}>
                                 <label
                                   htmlFor={inputId}
-                                  className="truncate text-xs font-medium text-zinc-400"
+                                  className="truncate text-[13px] font-medium text-zinc-300"
                                 >
                                   {field.label}
                                 </label>
@@ -812,14 +823,6 @@ export function ItemGuiEditor({
               );
             })}
           </div>
-          <button
-            type="button"
-            className="action primary mt-3 w-full md:hidden"
-            onClick={() => setPickerOpen(true)}
-          >
-            <Plus size={17} />
-            添加组件
-          </button>
         </section>
       </div>
       {pendingRemoval && (
@@ -837,6 +840,7 @@ export function ItemGuiEditor({
                 className="action bg-red-600 text-[#fff] hover:bg-red-500 hover:text-[#fff]"
                 onClick={() => {
                   deleteItemComponent(filePath, pendingRemoval);
+                  if (visibleIds.length === 1) clearFilters();
                   setPendingRemoval(null);
                 }}
               >
@@ -908,15 +912,15 @@ export function ItemGuiEditor({
                         {COMPONENT_CATEGORY_LABELS[spec.category]}
                       </span>
                     </div>
-                    <code className="mt-0.5 block font-mono break-all text-xs text-zinc-400">
+                    <code className="mt-0.5 block font-mono break-all text-[13px] text-zinc-400">
                       {spec.id}
                     </code>
-                    <p className="mt-1.5 text-xs leading-relaxed text-zinc-300">{spec.summary}</p>
+                    <p className="mt-1.5 text-[13px] leading-relaxed text-zinc-300">{spec.summary}</p>
                   </div>
 
                   <div className="mt-3 flex justify-end">
                     {alreadyAdded ? (
-                      <span className="flex items-center gap-1 rounded bg-zinc-800 px-2.5 py-1 text-[11px] text-emerald-400">
+                      <span className="flex items-center gap-1 rounded bg-zinc-800 px-2.5 py-1 text-[13px] text-emerald-400">
                         <Check className="h-3 w-3" />
                         已添加
                       </span>
@@ -935,7 +939,7 @@ export function ItemGuiEditor({
               );
             })}
             {filteredCatalog.length === 0 && (
-              <p className="col-span-full py-8 text-center text-xs text-zinc-500">
+              <p className="col-span-full py-8 text-center text-[13px] text-zinc-500">
                 没有匹配的组件，试试其他关键词。
               </p>
             )}

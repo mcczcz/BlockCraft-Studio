@@ -42,7 +42,7 @@ async function request<T>(
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), 30_000);
   let response: Response;
-  let data: { error?: string };
+  let data: unknown;
   try {
     response = await fetch("/api/cloud" + path, {
       method,
@@ -60,8 +60,11 @@ async function request<T>(
   } finally {
     window.clearTimeout(timeout);
   }
-  if (!response.ok) throw new CloudError(data.error || "云端请求失败。", response.status);
-  return data;
+  if (!response.ok) {
+    const message = (data as { error?: string } | null)?.error;
+    throw new CloudError(message || "云端请求失败。", response.status);
+  }
+  return data as T;
 }
 
 export const currentUser = async () => (await request<{ user: CloudUser | null }>("/auth/me")).user;

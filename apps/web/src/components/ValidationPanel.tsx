@@ -86,7 +86,7 @@ export function ValidationPanel({ onClose, onLocate, onExport }: Props) {
     <Panel title={onExport ? "导出前检查" : "项目校验"} onClose={onClose}>
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4 [overflow-wrap:anywhere]">
         {previousCount !== undefined && (
-          <p role="status" className="text-xs text-zinc-300">
+          <p role="status" className="text-[13px] text-zinc-300">
             已重新校验 · 全项目问题数：{previousCount} → {validation.issues.length}
           </p>
         )}
@@ -100,10 +100,10 @@ export function ValidationPanel({ onClose, onLocate, onExport }: Props) {
             <strong>
               全项目：{errors} 个错误 · {warnings} 个警告
             </strong>
-            <p className="mt-1 text-xs leading-relaxed text-zinc-400">
+            <p className="mt-1 text-[13px] leading-relaxed text-zinc-400">
               {onExport && "导出的包可能无法正常加载。"}点击问题定位到源文件。修复前可预览变更。
             </p>
-            <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+            <div className="mt-3 flex flex-wrap items-center gap-2 text-[13px]">
               <select className="control w-auto" aria-label="筛选严重程度" value={scope}
                 onChange={(event) => setScope(event.target.value as typeof scope)}>
                 <option value="all">全部问题</option>
@@ -126,7 +126,7 @@ export function ValidationPanel({ onClose, onLocate, onExport }: Props) {
         )}
         {Array.from(groups, ([key, issues]) => (
           <section key={key} className="space-y-2">
-            <h3 className="text-xs font-semibold text-zinc-300">{key} · {issues.length}</h3>
+            <h3 className="text-[13px] font-semibold text-zinc-300">{key} · {issues.length}</h3>
             {issues.map((issue, i) => {
               const entry = snapshot.files[issue.path];
               const action = quickFixLabel(issue.code);
@@ -147,7 +147,7 @@ export function ValidationPanel({ onClose, onLocate, onExport }: Props) {
                     className={`block w-full rounded-xl border p-3 text-left enabled:hover:border-current ${issue.severity === "error" ? "border-red-400/20 bg-red-400/5 text-red-300" : "border-amber-400/20 bg-amber-400/5 text-amber-300"}`}
                   >
                     <span className="flex items-start justify-between gap-2">
-                      <span className="text-xs">
+                      <span className="text-[13px]">
                         {issue.severity === "error" ? "错误" : "警告"} · {group === "file" ? issueCategory(issue) : issue.path}
                       </span>
                       {entry?.kind === "text" && <ArrowUpRight size={16} className="shrink-0" />}
@@ -168,17 +168,17 @@ export function ValidationPanel({ onClose, onLocate, onExport }: Props) {
                   {(action || destination) && (
                     <div className="col-span-full flex flex-wrap gap-1">
                       {icon && (
-                        <button type="button" className="action text-xs" onClick={() => setTexture(issue.path)}>
+                        <button type="button" className="action text-[13px]" onClick={() => setTexture(issue.path)}>
                           选择或上传贴图
                         </button>
                       )}
                       {action && (
-                        <button type="button" className="action text-xs text-emerald-300" onClick={() => fix(issue)}>
+                        <button type="button" className="action text-[13px] text-emerald-300" onClick={() => fix(issue)}>
                           {action} · 预览
                         </button>
                       )}
                       {destination && (
-                        <button type="button" className="action text-xs" onClick={() => {
+                        <button type="button" className="action text-[13px]" onClick={() => {
                           selectFile(issue.path);
                           onLocate(destination);
                         }}>
@@ -187,7 +187,7 @@ export function ValidationPanel({ onClose, onLocate, onExport }: Props) {
                       )}
                     </div>
                   )}
-                  {failure?.issue === issue && <p role="alert" className="col-span-full text-xs text-red-300">{failure.message}</p>}
+                  {failure?.issue === issue && <p role="alert" className="col-span-full text-[13px] text-red-300">{failure.message}</p>}
                 </div>
               );
             })}

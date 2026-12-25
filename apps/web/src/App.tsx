@@ -5,6 +5,7 @@ import {
   ChevronDown,
   CircleUserRound,
   Download,
+  Monitor,
   Moon,
   Redo2,
   Search,
@@ -32,7 +33,7 @@ import { useWorkspacePreferences } from "./store/workspacePreferences.js";
 import { toggleTheme, useTheme } from "./theme.js";
 import { type Section, type WorkspaceId, modules } from "./workspace.js";
 
-type Tool = "validation" | "projects" | "new" | "account" | "export" | "history";
+type Tool = "local" | "validation" | "projects" | "new" | "account" | "export" | "history";
 
 export function App({ localOnly }: { localOnly: boolean }) {
   const [offline, setOffline] = useState(!navigator.onLine);
@@ -258,7 +259,7 @@ export function App({ localOnly }: { localOnly: boolean }) {
         <div className="ml-auto flex shrink-0 items-center gap-0.5 md:gap-1">
           <button
             type="button"
-            className="action ghost-outline hidden h-8 min-h-8 gap-2 px-2 text-xs text-zinc-400 md:inline-flex lg:px-2.5"
+            className="action ghost-outline hidden h-8 min-h-8 gap-2 px-2 text-[13px] text-zinc-400 md:inline-flex lg:px-2.5"
             title="项目搜索与快速打开 (Ctrl+P)"
             aria-label="项目搜索与快速打开"
             onClick={searchProject}
@@ -269,6 +270,18 @@ export function App({ localOnly }: { localOnly: boolean }) {
               Ctrl+P
             </kbd>
           </button>
+          {localOnly && (
+            <button
+              type="button"
+              className="action px-2 text-amber-300"
+              title="本机模式 · 修改仅保存在此浏览器"
+              aria-label="本机模式"
+              aria-haspopup="dialog"
+              onClick={() => setTool("local")}
+            >
+              <Monitor size={17} />
+            </button>
+          )}
           <ValidationButton onOpen={() => setTool("validation")} />
           <span className="mx-0.5 hidden h-4 w-px bg-ink/10 md:block" aria-hidden="true" />
           <button
@@ -308,24 +321,27 @@ export function App({ localOnly }: { localOnly: boolean }) {
           </button>
         </div>
       </header>
-      {(localOnly || offline) && (
-        <div role="status" className="flex items-center justify-center gap-2 bg-amber-400/10 px-3 py-1 text-xs text-amber-300">
-          {localOnly ? (
-            <>
-              <span>本机模式：仅显示此浏览器的项目，修改不会同步到云端。</span>
-              <button
-                type="button"
-                className="action shrink-0 text-xs"
-                onClick={() => void flushProject().then(() => window.location.reload()).catch(() => {})}
-              >
-                重试连接
-              </button>
-            </>
-          ) : user ? (
-            "网络已断开，请保留当前页面，恢复连接后确认云端保存状态。"
-          ) : (
-            "网络已断开，游客项目仍可保存在本机。"
-          )}
+      {tool === "local" && (
+        <Panel title="本机模式" layout="confirm" onClose={closeTool}>
+          <div className="space-y-4 p-5">
+            <p className="text-sm leading-relaxed text-zinc-300">
+              仅显示此浏览器中的项目，修改不会同步到云端。
+            </p>
+            <button
+              type="button"
+              className="action primary w-full"
+              onClick={() => void flushProject().then(() => window.location.reload()).catch(() => {})}
+            >
+              重试
+            </button>
+          </div>
+        </Panel>
+      )}
+      {offline && !localOnly && (
+        <div role="status" className="bg-amber-400/10 px-3 py-1 text-center text-[13px] text-amber-300">
+          {user
+            ? "网络已断开，请保留当前页面，恢复连接后确认云端保存状态。"
+            : "网络已断开，游客项目仍可保存在本机。"}
         </div>
       )}
       <SaveError />
@@ -470,9 +486,9 @@ function SaveStatus({ namespace }: { namespace: string }) {
         ? "保存中…"
         : "保存失败";
   return (
-    <span className="flex items-center gap-1.5 text-[11px] leading-tight text-zinc-400">
-      <code className="hidden max-w-28 truncate font-mono sm:inline">{namespace}</code>
-      <span className="hidden text-zinc-600 sm:inline">·</span>
+    <span className="flex items-center gap-1.5 text-[13px] leading-tight text-zinc-300">
+      <code className="hidden max-w-28 truncate font-mono text-zinc-400 lg:inline">{namespace}</code>
+      <span className="hidden text-zinc-600 lg:inline">·</span>
       <span
         className={`inline-flex items-center gap-1 truncate ${
           saveStatus === "error" ? "text-red-300" : ""
@@ -502,7 +518,7 @@ function SaveError() {
   return (
     <div
       role="alert"
-      className="flex items-center justify-center gap-2 border-b border-red-500/25 bg-red-950/70 px-3 text-xs text-red-200 backdrop-blur-sm"
+      className="flex items-center justify-center gap-2 border-b border-red-500/25 bg-red-950/70 px-3 text-[13px] text-red-200 backdrop-blur-sm"
     >
       {saveError}
       <button
@@ -530,7 +546,7 @@ function ValidationButton({ onOpen }: { onOpen: () => void }) {
   const status = useProjectStore((s) => s.analysisStatus);
   const validation = useProjectStore((s) => s.validation);
   if (status !== "ready") return (
-    <button type="button" className="action px-2 text-xs" onClick={onOpen}>
+    <button type="button" className="action px-2 text-[13px]" onClick={onOpen}>
       {status === "pending" ? "校验中…" : "校验失败"}
     </button>
   );
@@ -539,7 +555,7 @@ function ValidationButton({ onOpen }: { onOpen: () => void }) {
       type="button"
       aria-label={validation.issues.length ? `查看校验结果，${validation.issues.length} 个问题` : "项目校验通过"}
       title="查看项目校验"
-      className={`action gap-1.5 px-2 text-xs ${!validation.valid ? "text-red-300" : validation.issues.length ? "text-amber-300" : "text-zinc-400"}`}
+      className={`action gap-1.5 px-2 text-[13px] ${!validation.valid ? "text-red-300" : validation.issues.length ? "text-amber-300" : "text-zinc-400"}`}
       onClick={onOpen}
     >
       {!validation.issues.length ? (

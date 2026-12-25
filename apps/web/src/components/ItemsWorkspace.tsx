@@ -15,10 +15,10 @@ export function ItemsWorkspace({ section, navigate }: WorkspaceProps) {
   const showGui = section === "edit";
   const parsed = useMemo(
     () =>
-      showGui && isItemFilePath(selectedPath)
+      (section === "edit" || section === "code") && isItemFilePath(selectedPath)
         ? parseItemDocument(VirtualFileSystem.fromSnapshot(snapshot), selectedPath)
         : null,
-    [snapshot, selectedPath, showGui],
+    [snapshot, selectedPath, section],
   );
   const doc = parsed?.ok ? parsed.doc : null;
   function openItem(path: string, mode: "gui" | "code") {
@@ -53,7 +53,7 @@ export function ItemsWorkspace({ section, navigate }: WorkspaceProps) {
         subtitle={doc?.identifier}
       />
       <div className="min-h-0 flex-1">
-        {parsed ? (
+        {showGui && parsed ? (
           <ItemGuiEditor
             key={selectedPath}
             parsed={parsed}

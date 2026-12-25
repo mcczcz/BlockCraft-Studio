@@ -10,65 +10,45 @@ function matchesModule(m: { label: string; id: string }, group: string, query: s
   return (m.label + " " + m.id + " " + group).toLowerCase().includes(query.trim().toLowerCase());
 }
 
-export function WorkspaceShortcuts({
-  preferences: { recent, favorites, toggleFavorite },
+export function RecentEdits({
+  recent,
   open,
   navigate,
   search,
 }: {
-  preferences: WorkspacePreferences;
+  recent: string[];
   open: (path: string) => void;
   navigate: Navigate;
   search: () => void;
 }) {
-  const [manage, setManage] = useState(false);
-  const [query, setQuery] = useState("");
   const files = useProjectStore((s) => s.snapshot.files);
   const references = useProjectStore((s) => s.references);
   const paths = recent.filter((path) => files[path]);
-  const saved = favorites.flatMap((id) => modules.filter((m) => m.id === id));
   return (
-    <section className="space-y-3 rounded-xl border border-ink/9 bg-zinc-900 p-3.5">
+    <section className="space-y-2 rounded-xl border border-ink/9 bg-zinc-900 p-3.5">
       <div className="flex items-center gap-2">
-        <Star size={15} className="text-amber-300" />
-        <h2 className="text-sm font-semibold">收藏模块</h2>
+        <Clock3 size={16} className="text-emerald-300" />
+        <h2 className="text-sm font-semibold">最近修改</h2>
         <button
           type="button"
-          className="action min-h-8 px-2 text-xs text-emerald-300"
-          onClick={() => {
-            setQuery("");
-            setManage(true);
-          }}
-        >
-          {saved.length ? "管理收藏" : "添加收藏"}
-        </button>
-        <button
-          type="button"
-          className="action ghost-outline ml-auto min-h-8 px-2 text-xs"
+          className="action ml-auto min-h-8 px-2 text-[13px]"
           onClick={search}
         >
           <Search size={14} /> 项目搜索
         </button>
       </div>
-      {saved.length > 0 && (
-        <div className="flex flex-wrap gap-2">
-          {saved.map(({ id, label, icon: Icon }) => (
-            <button
-              key={id}
-              type="button"
-              className="action ghost-outline text-xs"
-              onClick={() => navigate(id)}
-            >
-              <Icon size={15} className="text-emerald-300" /> {label}
-            </button>
-          ))}
-        </div>
+      {!paths.length && (
+        <p className="text-[13px] text-zinc-300">
+          修改过的资源会显示在这里。
+          <button
+            type="button"
+            className="text-emerald-300 hover:underline"
+            onClick={() => navigate("items", "create")}
+          >
+            从物品模板开始
+          </button>
+        </p>
       )}
-      <div className="flex items-center gap-2 border-t border-ink/8 pt-3">
-        <Clock3 size={15} className="text-zinc-400" />
-        <h2 className="text-sm font-semibold">最近编辑</h2>
-        {!paths.length && <span className="text-xs text-zinc-400">修改过的资源会显示在这里</span>}
-      </div>
       {paths.length > 0 && (
         <div className="grid gap-2 @md:grid-cols-2 @3xl:grid-cols-3">
           {paths.map((path) => {
@@ -95,16 +75,63 @@ export function WorkspaceShortcuts({
                   <Icon size={17} className="mx-1.5 shrink-0 text-emerald-300" />
                 )}
                 <span className="min-w-0">
-                  <strong className="block truncate text-xs font-medium">
+                  <strong className="block truncate text-sm font-medium text-zinc-100">
                     {label || baseName(path)}
                   </strong>
-                  <span className="block truncate font-mono text-[11px] text-zinc-400">{path}</span>
+                  <span className="block truncate font-mono text-[13px] text-zinc-400">{path}</span>
                 </span>
               </button>
             );
           })}
         </div>
       )}
+    </section>
+  );
+}
+
+export function WorkspaceShortcuts({
+  preferences: { favorites, toggleFavorite },
+  navigate,
+}: {
+  preferences: WorkspacePreferences;
+  navigate: Navigate;
+}) {
+  const [manage, setManage] = useState(false);
+  const [query, setQuery] = useState("");
+  const saved = favorites.flatMap((id) => modules.filter((m) => m.id === id));
+  const common = modules.filter(
+    (m) => ["items", "blocks", "recipes", "textures"].includes(m.id) && !favorites.includes(m.id),
+  );
+  return (
+    <section className="space-y-2 rounded-xl border border-ink/9 bg-zinc-900 p-3.5">
+      <div className="flex items-center gap-2">
+        <Star size={16} className="text-amber-300" />
+        <h2 className="text-sm font-semibold">常用与收藏</h2>
+        <button
+          type="button"
+          className="action ml-auto min-h-8 px-2 text-[13px] text-emerald-300"
+          onClick={() => {
+            setQuery("");
+            setManage(true);
+          }}
+        >
+          {saved.length ? "管理收藏" : "添加收藏"}
+        </button>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {[...saved, ...common].map(({ id, label, icon: Icon }) => (
+          <button
+            key={id}
+            type="button"
+            className="action ghost-outline text-sm"
+            onClick={() => navigate(id)}
+          >
+            <Icon size={16} className="text-emerald-300" />
+            {label}
+            {favorites.includes(id) && <Star size={13} className="fill-current text-amber-300" />}
+          </button>
+        ))}
+      </div>
       {manage && (
         <Panel title="管理收藏模块" layout="picker" onClose={() => setManage(false)}>
           <input
@@ -124,7 +151,7 @@ export function WorkspaceShortcuts({
               if (!entries.length) return null;
               return (
                 <div key={group.id}>
-                  <h3 className="mb-1 text-xs text-zinc-400">{group.label}</h3>
+                  <h3 className="mb-1 text-[13px] text-zinc-400">{group.label}</h3>
                   <div className="grid grid-cols-2 gap-1 sm:grid-cols-3">
                     {entries.map(({ id, label }) => {
                       const active = favorites.includes(id);
@@ -134,7 +161,7 @@ export function WorkspaceShortcuts({
                           key={id}
                           aria-pressed={active}
                           onClick={() => toggleFavorite(id)}
-                          className="action min-w-0 justify-start px-2 text-xs"
+                          className="action min-w-0 justify-start px-2 text-[13px]"
                         >
                           <Star
                             size={14}
@@ -150,7 +177,7 @@ export function WorkspaceShortcuts({
             })}
           </div>
           <div className="flex items-center justify-between border-t border-ink/8 p-3">
-            <span className="text-xs text-zinc-400">
+            <span className="text-[13px] text-zinc-400">
               已收藏 {saved.length} 个 · 仅保存在此浏览器
             </span>
             <button type="button" className="action primary" onClick={() => setManage(false)}>

@@ -54,9 +54,10 @@ interface Props {
   detail?: string;
   onLeave?: () => void;
   disabledReason?: string;
+  label?: string;
 }
 
-export function EditorAI({ kind, path, detail, onLeave, disabledReason }: Props) {
+export function EditorAI({ kind, path, detail, onLeave, disabledReason, label }: Props) {
   const prepare = useContext(EditorAIContext);
   const [open, setOpen] = useState(false);
   const loggedIn = useProjectStore((s) => !!s.user);
@@ -80,10 +81,10 @@ export function EditorAI({ kind, path, detail, onLeave, disabledReason }: Props)
   }
   return (
     <>
-      <button type="button" title={disabledReason || "AI 助手"} aria-label={disabledReason || "AI 助手"}
-        className="action gap-1 px-2 text-xs text-emerald-300" disabled={!!disabledReason}
+      <button type="button" title={disabledReason || "AI 助手"} aria-label={disabledReason || label || "AI 助手"}
+        className={kind === "project" ? "action ghost-outline" : "action gap-1 px-2 text-[13px] text-emerald-300"} disabled={!!disabledReason}
         onClick={() => { setBusy(false); setOpen(true); }}>
-        <Sparkles size={15} />AI
+        <Sparkles size={15} />{label ?? "AI"}
       </button>
       {open && (
         <Panel layout="confirm" title="AI 助手" onClose={() => setOpen(false)}>
