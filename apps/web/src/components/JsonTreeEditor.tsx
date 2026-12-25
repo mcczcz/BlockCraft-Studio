@@ -1,5 +1,5 @@
 import { createContext, useContext, useId, useState, type ReactNode } from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { Dices, Plus, Trash2 } from "lucide-react";
 import { type JSONPath } from "jsonc-parser";
 import { AudioPreview } from "./AudioPreview.js";
 import { isRow, obj, str, type Row } from "./blockLoot.js";
@@ -470,6 +470,8 @@ function Node({
   tools,
   name,
 }: NodeProps & { tools?: ReactNode; name?: string }) {
+  const { update } = useContext(Editor);
+  const { generate } = spec;
   const [open, setOpen] = useState(path.length <= 2 || !!spec.axes);
   const container = Array.isArray(value) || isRow(value);
   const heading = (
@@ -490,6 +492,17 @@ function Node({
   if (!path.length) return content;
   const actions = (
     <div className="flex min-w-0 flex-wrap items-center gap-1">
+      {generate && (
+        <button
+          type="button"
+          className="action min-h-8 gap-1.5 px-2 text-xs text-emerald-300"
+          aria-label={`随机生成 ${spec.label}`}
+          onClick={() => update(path, generate())}
+        >
+          <Dices size={15} />
+          随机生成
+        </button>
+      )}
       <Variants value={value} spec={spec} path={path} />
       {tools}
     </div>

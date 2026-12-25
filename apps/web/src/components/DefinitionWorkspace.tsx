@@ -1,4 +1,4 @@
-import { Code2, ExternalLink, Plus } from "lucide-react";
+import { Code2, ExternalLink, Maximize2, Plus } from "lucide-react";
 import { type ReactElement, useEffect, useState } from "react";
 import { EditorScroll } from "./editorTabs.js";
 import { useProjectStore } from "../store/projectStore.js";
@@ -17,7 +17,7 @@ import { LibraryHeader, ResourceCard, ResourceEditorHeader } from "./ResourceLib
 import { blockInfo, editable, isRow, readJson, rows, str, translation, type Row } from "./blockLoot.js";
 import { PackCreate } from "./PackCreate.js";
 import { DefinitionTemplates } from "./VanillaPicker.js";
-import { PackGuiEditor } from "./PackGuiEditor.js";
+import { ManifestNotice, PackFieldsEditor, PackGuiEditor } from "./PackGuiEditor.js";
 import { isPackKind } from "./packFields.js";
 import { arrayFiles, lineFiles, packDocs, packInfo, parseDocument } from "./packDefinitions.js";
 
@@ -115,7 +115,7 @@ export function DefinitionWorkspace({
       .filter((entry) => entry.keywords.includes(search.trim().toLowerCase()));
     return (
       <div className="min-w-0 flex-1 overflow-y-auto">
-        <div className="page space-y-5">
+        <div className={id === "manifests" ? "page @container space-y-4" : "page space-y-5"}>
           <LibraryHeader
             kind={id}
             count={paths.length}
@@ -136,37 +136,91 @@ export function DefinitionWorkspace({
                   : "还没有" + label + "，点击「新建" + label + "」开始。"}
             </div>
           )}
-          <div className="grid gap-3 xl:grid-cols-2">
-            {entries.map(({ file, title, valid, detail }) => (
-              <ResourceCard
-                key={file}
-                kind={id}
-                path={file}
-                title={title}
-                valid={valid}
-                navigate={navigate}
-              >
-                <span className="flex min-w-0 items-center gap-3 p-4">
-                  <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-emerald-400/10 text-emerald-300">
-                    <Icon size={25} />
-                  </span>
-                  <span className="min-w-0 space-y-1">
-                    <strong className="block truncate font-medium">{title}</strong>
-                    <span
-                      className={
-                        "block truncate text-xs " + (valid ? "text-zinc-300" : "text-amber-300")
-                      }
-                    >
-                      {valid ? detail : "请使用 JSON 编辑"}
+          {id === "manifests" && entries.length > 0 && (
+            <>
+              <ManifestNotice />
+              <div className={`grid items-start gap-4 ${entries.length > 1 ? "@[64rem]:grid-cols-2" : ""}`}>
+                {entries.map(({ file, doc, valid, title }) => {
+                  const client = /^RP\//i.test(file);
+                  return (
+                    <section key={file} aria-label={file} className="min-w-0 space-y-3">
+                      <header className="flex flex-wrap items-center gap-2 border-b border-ink/10 pb-2">
+                        <span className={`rounded px-2 py-1 text-xs font-semibold ${
+                          client ? "bg-sky-400/15 text-sky-300" : "bg-emerald-400/15 text-emerald-300"
+                        }`}>
+                          {client ? "资源包" : "行为包"}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <h2 className="truncate text-sm font-semibold" title={title}>{title}</h2>
+                          <code className="block truncate text-xs text-zinc-400">{file}</code>
+                        </div>
+                        {valid && (
+                          <button
+                            type="button"
+                            className="action min-h-8 px-2"
+                            title="单独打开"
+                            aria-label={`单独打开 ${file}`}
+                            onClick={() => open(file)}
+                          >
+                            <Maximize2 size={14} />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="action min-h-8 gap-1 px-2 text-xs"
+                          aria-label={`编辑 JSON ${file}`}
+                          onClick={() => {
+                            selectFile(file);
+                            navigate(id, "code");
+                          }}
+                        >
+                          <Code2 size={15} /> JSON
+                        </button>
+                      </header>
+                      {valid && doc ? (
+                        <PackFieldsEditor kind="manifests" path={file} doc={doc} />
+                      ) : (
+                        <p className="text-sm text-amber-300">无法读取包清单，请打开 JSON 检查文件内容。</p>
+                      )}
+                    </section>
+                  );
+                })}
+              </div>
+            </>
+          )}
+          {id !== "manifests" && (
+            <div className="grid gap-3 xl:grid-cols-2">
+              {entries.map(({ file, title, valid, detail }) => (
+                <ResourceCard
+                  key={file}
+                  kind={id}
+                  path={file}
+                  title={title}
+                  valid={valid}
+                  navigate={navigate}
+                >
+                  <span className="flex min-w-0 items-center gap-3 p-4">
+                    <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-emerald-400/10 text-emerald-300">
+                      <Icon size={25} />
                     </span>
-                    <code className="block truncate text-xs text-zinc-400" title={file}>
-                      {file}
-                    </code>
+                    <span className="min-w-0 space-y-1">
+                      <strong className="block truncate font-medium">{title}</strong>
+                      <span
+                        className={
+                          "block truncate text-xs " + (valid ? "text-zinc-300" : "text-amber-300")
+                        }
+                      >
+                        {valid ? detail : "请使用 JSON 编辑"}
+                      </span>
+                      <code className="block truncate text-xs text-zinc-400" title={file}>
+                        {file}
+                      </code>
+                    </span>
                   </span>
-                </span>
-              </ResourceCard>
-            ))}
-          </div>
+                </ResourceCard>
+              ))}
+            </div>
+          )}
         </div>
         {section === "create" &&
           (id === "manifests" ? null : pack ? (

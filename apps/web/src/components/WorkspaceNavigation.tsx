@@ -24,12 +24,18 @@ import {
   canCreateModule,
   dualPackModules,
   moduleGroups,
-  modules,
   packs,
 } from "../workspace.js";
 import { Panel } from "./Panel.js";
 
-interface NavigationProps {
+export type NavigationMode = "common" | "full";
+
+interface ModeProps {
+  mode: NavigationMode;
+  onModeChange: (mode: NavigationMode) => void;
+}
+
+interface NavigationProps extends ModeProps {
   active?: WorkspaceModule;
   navigate: Navigate;
 }
@@ -43,7 +49,6 @@ const bpCoreGroup = moduleGroups.find((g) => g.id === "bp_core") ?? {
   core: true,
   entries: [],
 };
-const bpAdvancedGroups = moduleGroups.filter((g) => g.pack === "bp" && !g.core);
 
 const rpCoreGroup = moduleGroups.find((g) => g.id === "rp_core") ?? {
   id: "rp_core" as const,
@@ -52,9 +57,7 @@ const rpCoreGroup = moduleGroups.find((g) => g.id === "rp_core") ?? {
   core: true,
   entries: [],
 };
-const rpAdvancedGroups = moduleGroups.filter((g) => g.pack === "rp" && !g.core);
 
-const sharedConfigGroup = moduleGroups.find((g) => g.id === "shared_config");
 const toolsGroup = moduleGroups.find((g) => g.id === "tools") ?? {
   id: "tools" as const,
   label: "开发工具",
@@ -65,14 +68,30 @@ const toolsGroup = moduleGroups.find((g) => g.id === "tools") ?? {
 
 const collapsibleGroupIds = new Set<GroupId>(moduleGroups.filter((g) => !g.core).map((g) => g.id));
 
+const commonExtras = new Set<WorkspaceModule["id"]>([
+  "spawn_rules",
+  "manifests",
+  "sound_definitions",
+  "sound_events",
+  "block_sounds",
+]);
+
+const commonGroups = moduleGroups
+  .map((group) => {
+    if (group.core || group.id === "rp_models") return group;
+    return { ...group, entries: group.entries.filter((entry) => commonExtras.has(entry.id)) };
+  })
+  .filter((group) => group.entries.length > 0);
+
 function packBadgeClass(pack: PackKindId) {
   if (pack === "bp") return "bg-emerald-400/15 text-emerald-300";
   if (pack === "rp") return "bg-sky-400/15 text-sky-300";
   return "bg-ink/8 text-zinc-400";
 }
 
-function useModuleCounts() {
+function useNavigationModules(mode: NavigationMode) {
   const paths = useProjectStore((s) => s.paths);
+  const groups = mode === "full" ? moduleGroups : commonGroups;
   return useMemo(() => {
     const counts = new Map<string, number>();
     const groupCounts = new Map<GroupId, number>();
@@ -82,7 +101,7 @@ function useModuleCounts() {
       if (p.startsWith("BP/")) bpFiles++;
       else if (p.startsWith("RP/")) rpFiles++;
     }
-    for (const group of moduleGroups) {
+    for (const group of groups) {
       let total = 0;
       for (const entry of group.entries) {
         if (entry.id === "references") continue;
@@ -97,46 +116,62 @@ function useModuleCounts() {
       }
       groupCounts.set(group.id, total);
     }
-    return { counts, groupCounts, bpFiles, rpFiles };
-  }, [paths]);
+    return {
+      groups,
+      bpAdvancedGroups: groups.filter((group) => group.pack === "bp" && !group.core),
+      rpAdvancedGroups: groups.filter((group) => group.pack === "rp" && !group.core),
+      sharedConfigGroup: groups.find((group) => group.id === "shared_config"),
+      counts,
+      groupCounts,
+      bpFiles,
+      rpFiles,
+    };
+  }, [paths, groups]);
 }
 
-function PackGroups({
-  groups,
-  counts,
-  active,
-  children,
-}: {
-  groups: typeof moduleGroups;
-  counts: Map<GroupId, number>;
-  active?: WorkspaceModule;
-  children: (group: (typeof moduleGroups)[number]) => ReactNode;
-}) {
-  const [expanded, setExpanded] = useState(false);
-  const used = groups.filter((group) => group.id === active?.group || counts.get(group.id));
-  const hiddenCount = groups.length - used.length;
-
+function ModeSwitch({ mode, onModeChange }: ModeProps) {
   return (
-    <>
-      {(expanded ? groups : used).map(children)}
-      {hiddenCount > 0 && (
+    <div
+      role="group"
+      aria-label="模块显示模式"
+      className="grid grid-cols-2 gap-0.5 rounded-lg border border-ink/8 bg-ink/[0.03] p-0.5"
+    >
+      {(["common", "full"] as const).map((value) => (
         <button
+          key={value}
           type="button"
-          aria-expanded={expanded}
-          className="action min-h-8 w-full justify-start gap-1.5 px-2 text-[13px] text-zinc-400"
-          onClick={() => setExpanded(!expanded)}
+          aria-pressed={mode === value}
+          onClick={() => onModeChange(value)}
+          className={`rounded-md py-1 text-[13px] font-medium transition-colors ${
+            mode === value
+              ? "bg-emerald-400/15 text-emerald-300"
+              : "text-zinc-400 hover:text-zinc-200"
+          }`}
         >
-          {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-          {expanded ? "收起更多模块" : "更多模块"}
-          <span className="ml-auto tabular-nums">{hiddenCount} 组</span>
+          {value === "common" ? "常用模式" : "完整模式"}
         </button>
-      )}
-    </>
+      ))}
+    </div>
   );
 }
 
-export function Sidebar({ active, navigate, focused }: NavigationProps & { focused: boolean }) {
-  const { counts, groupCounts, bpFiles, rpFiles } = useModuleCounts();
+export function Sidebar({
+  active,
+  navigate,
+  focused,
+  mode,
+  onModeChange,
+}: NavigationProps & { focused: boolean }) {
+  const {
+    groups,
+    bpAdvancedGroups,
+    rpAdvancedGroups,
+    sharedConfigGroup,
+    counts,
+    groupCounts,
+    bpFiles,
+    rpFiles,
+  } = useNavigationModules(mode);
   const [collapsed, setCollapsed] = useState(false);
   const [expandedInEditor, setExpandedInEditor] = useState(false);
   const [packFilter, setPackFilter] = useState<PackFilter>("all");
@@ -182,22 +217,22 @@ export function Sidebar({ active, navigate, focused }: NavigationProps & { focus
   const filter = query.trim().toLowerCase();
   const filteredModules = useMemo(() => {
     if (!filter) return [];
-    const groupLabels = new Map(moduleGroups.map((g) => [g.id, g.label]));
-    return modules.filter((entry) => {
-      if (packFilter === "bp" && entry.pack === "rp") return false;
-      if (packFilter === "rp" && entry.pack === "bp") return false;
-      const groupLabel = groupLabels.get(entry.group) ?? "";
-      const packLabel = packs[entry.pack].label;
-      return (
-        entry.label.toLowerCase().includes(filter) ||
-        entry.id.toLowerCase().includes(filter) ||
-        groupLabel.toLowerCase().includes(filter) ||
-        packLabel.toLowerCase().includes(filter)
+    return groups.flatMap((group) => {
+      if (packFilter !== "all" && group.pack !== "shared" && group.pack !== packFilter) return [];
+      const matchesGroup =
+        group.label.toLowerCase().includes(filter) ||
+        packs[group.pack].label.toLowerCase().includes(filter);
+      return group.entries.filter(
+        (entry) =>
+          matchesGroup ||
+          entry.label.toLowerCase().includes(filter) ||
+          entry.id.toLowerCase().includes(filter),
       );
     });
-  }, [filter, packFilter]);
+  }, [filter, packFilter, groups]);
 
-  const activeAdvanced = active && collapsibleGroupIds.has(active.group) ? active : undefined;
+  const activeAdvanced =
+    active && collapsibleGroupIds.has(active.group) && counts.has(active.id) ? active : undefined;
 
   const toggleButton = (
     <button
@@ -229,7 +264,7 @@ export function Sidebar({ active, navigate, focused }: NavigationProps & { focus
           {toggleButton}
           <button
             type="button"
-            title="搜索或展开全部模块"
+            title="搜索模块"
             aria-label="搜索模块"
             className="action min-h-8 w-full px-0 text-zinc-400"
             onClick={() => expand(true)}
@@ -313,8 +348,8 @@ export function Sidebar({ active, navigate, focused }: NavigationProps & { focus
             })}
             <button
               type="button"
-              title="展开全部模块"
-              aria-label="展开全部模块"
+              title="展开导航"
+              aria-label="展开导航"
               className="action min-h-8 w-full px-0 text-zinc-400"
               onClick={() => expand(false)}
             >
@@ -414,6 +449,7 @@ export function Sidebar({ active, navigate, focused }: NavigationProps & { focus
           </button>
           {toggleButton}
         </div>
+        <ModeSwitch mode={mode} onModeChange={onModeChange} />
         <div
           role="tablist"
           aria-label="按包筛选导航"
@@ -544,11 +580,7 @@ export function Sidebar({ active, navigate, focused }: NavigationProps & { focus
                     </button>
                   );
                 })}
-                <div className="pt-1">
-                  <PackGroups groups={bpAdvancedGroups} counts={groupCounts} active={active}>
-                    {renderCollapsibleGroup}
-                  </PackGroups>
-                </div>
+                <div className="pt-1">{bpAdvancedGroups.map(renderCollapsibleGroup)}</div>
               </div>
             )}
 
@@ -585,18 +617,14 @@ export function Sidebar({ active, navigate, focused }: NavigationProps & { focus
                     </button>
                   );
                 })}
-                <div className="pt-1">
-                  <PackGroups groups={rpAdvancedGroups} counts={groupCounts} active={active}>
-                    {renderCollapsibleGroup}
-                  </PackGroups>
-                </div>
+                <div className="pt-1">{rpAdvancedGroups.map(renderCollapsibleGroup)}</div>
               </div>
             )}
 
             <div className="mt-2.5 space-y-0.5 border-t border-ink/7 pt-2.5">
               <div className="mb-1 flex items-center justify-between px-2">
                 <h2 className="text-[13px] font-medium tracking-wide text-zinc-400">通用与工具</h2>
-                {openGroups.size > 0 && (
+                {groups.some((group) => openGroups.has(group.id)) && (
                   <button
                     type="button"
                     className="text-[13px] text-zinc-400 transition-colors hover:text-zinc-200"
@@ -648,6 +676,8 @@ interface MobileProps extends NavigationProps {
 
 export function MobileNavigation({
   active,
+  mode,
+  onModeChange,
   onSearch,
   navigate,
   aiBusy,
@@ -656,7 +686,8 @@ export function MobileNavigation({
   transfers,
   appearance,
 }: MobileProps) {
-  const { counts, groupCounts } = useModuleCounts();
+  const { bpAdvancedGroups, rpAdvancedGroups, sharedConfigGroup, counts, groupCounts } =
+    useNavigationModules(mode);
   const [menu, setMenu] = useState<"bp" | "rp" | "tools" | null>(null);
   const [query, setQuery] = useState("");
   const [openGroup, setOpenGroup] = useState<GroupId | null>(null);
@@ -748,6 +779,7 @@ export function MobileNavigation({
       {menu && (
         <Panel layout="sheet" title={sheetTitle} onClose={closeMenu}>
           <div className="space-y-3 overflow-y-auto p-3">
+            <ModeSwitch mode={mode} onModeChange={onModeChange} />
             {(menu === "bp" || menu === "rp") && (
               <>
                 <div className="relative">
@@ -840,8 +872,7 @@ export function MobileNavigation({
                       })}
                     </div>
                     <div className="space-y-1.5 border-t border-ink/8 pt-2">
-                      <PackGroups groups={activeAdvancedGroups} counts={groupCounts} active={active}>
-                      {(group) => {
+                      {activeAdvancedGroups.map((group) => {
                         const isOpen = openGroup === group.id;
                         const total = groupCounts.get(group.id) ?? 0;
                         return (
@@ -904,8 +935,7 @@ export function MobileNavigation({
                             )}
                           </div>
                         );
-                      }}
-                      </PackGroups>
+                      })}
                     </div>
                   </>
                 )}

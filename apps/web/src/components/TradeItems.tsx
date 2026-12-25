@@ -4,6 +4,8 @@ import { useProjectStore } from "../store/projectStore.js";
 import { textureFor, useVanilla } from "../vanilla.js";
 import { JsonField } from "./ComponentOptions.js";
 import { Field, NumberField } from "./DefinitionForm.js";
+import { Rules } from "./LootRules.js";
+import { TradeFilters } from "./TradeFilters.js";
 import { isRow, rows, str, type Row } from "./blockLoot.js";
 
 const Catalog = createContext(new Map<string, { name: string; texture?: string }>());
@@ -105,10 +107,13 @@ function ItemFields({ item, change }: { item: Row; change: (next: Row) => void }
         <summary className="cursor-pointer text-xs text-zinc-400">
           函数与过滤条件{(rows(item.functions) && item.functions.length) || item.filters ? " · 已设置" : ""}
         </summary>
-        <JsonField label="物品函数 functions" value={item.functions ?? []}
-          change={(functions) => change({ ...item, functions })} />
-        <JsonField label="过滤条件 filters" value={item.filters ?? {}}
-          change={(filters) => change({ ...item, filters })} />
+        <Rules field="functions" row={item} change={change} trade />
+        <TradeFilters value={item.filters} change={(filters) => change({ ...item, filters })} />
+        <details>
+          <summary className="cursor-pointer text-xs text-zinc-400">高级 · 全部物品函数 JSON</summary>
+          <JsonField label="物品函数" value={item.functions ?? []}
+            change={(functions) => change({ ...item, functions })} />
+        </details>
         <a className="text-xs text-emerald-300 hover:underline" target="_blank" rel="noreferrer"
           href="https://learn.microsoft.com/en-us/minecraft/creator/documents/lootandtradetablefunctions?view=minecraft-bedrock-stable">
           微软函数文档 ↗

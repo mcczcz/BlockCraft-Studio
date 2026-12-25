@@ -1,3 +1,4 @@
+import { generateUuid } from "@mc-studio/bedrock";
 import { choice, field, group, list, map, type FieldSpec } from "./packFields.js";
 
 const range = (label: string) =>
@@ -22,7 +23,7 @@ const emitter = group(
   },
 );
 const version = field("版本", [1, 0, 0], { axes: ["主版本", "次版本", "修订"] });
-const uuid = field("UUID", "");
+const uuid = field("UUID", "", { generate: generateUuid });
 const text = (label: string) => field(label, "");
 const strings = (label: string) => list(label, text("值"));
 const point = (label: string) => field(label, [0, 0], { axes: ["X", "Y"] });
@@ -249,7 +250,7 @@ export const resourceFields: Record<string, FieldSpec> = {
         group(
           "依赖",
           { uuid: "", version: [1, 0, 0] },
-          { uuid, version, module_name: text("模块名") },
+          { uuid: text("UUID"), version, module_name: text("模块名") },
           {
             variants: {
               包依赖: { uuid: "", version: [1, 0, 0] },

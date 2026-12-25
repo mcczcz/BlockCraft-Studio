@@ -26,7 +26,8 @@ import { assistantScope, type AssistantStatus } from "./components/assistant/use
 import { ProjectOverview } from "./components/ProjectOverview.js";
 import { ProjectPanel } from "./components/ProjectPanel.js";
 import { AccountPanel } from "./components/AccountPanel.js";
-import { MobileNavigation, Sidebar } from "./components/WorkspaceNavigation.js";
+import { MobileNavigation, type NavigationMode, Sidebar } from "./components/WorkspaceNavigation.js";
+import { readLocal, writeLocal } from "./store/browserStorage.js";
 import { flushProject, saveConflictCopy, useProjectStore } from "./store/projectStore.js";
 import { readLocation, rememberLocation } from "./store/editorLocation.js";
 import { useWorkspacePreferences } from "./store/workspacePreferences.js";
@@ -60,6 +61,14 @@ export function App({ localOnly }: { localOnly: boolean }) {
   const [exporting, setExporting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const theme = useTheme();
+  const [navigationMode, setNavigationMode] = useState<NavigationMode>(() =>
+    readLocal("studio-navigation-mode") === "full" ? "full" : "common",
+  );
+
+  function changeNavigationMode(mode: NavigationMode) {
+    setNavigationMode(mode);
+    writeLocal("studio-navigation-mode", mode);
+  }
 
   const scope = assistantScope({ user, projectId });
   const [assistantOpen, setAssistantOpen] = useState(false);
@@ -347,6 +356,8 @@ export function App({ localOnly }: { localOnly: boolean }) {
       <SaveError />
       <div className="flex min-h-0 flex-1">
         <Sidebar
+          mode={navigationMode}
+          onModeChange={changeNavigationMode}
           active={active}
           navigate={navigate}
           focused={
@@ -407,6 +418,8 @@ export function App({ localOnly }: { localOnly: boolean }) {
       </div>
 
       <MobileNavigation
+        mode={navigationMode}
+        onModeChange={changeNavigationMode}
         active={active}
         onSearch={searchProject}
         navigate={navigate}

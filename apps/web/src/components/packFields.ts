@@ -19,6 +19,7 @@ export type Suggestions =
 export interface FieldSpec {
   label: string;
   initial: unknown;
+  generate?: () => string;
   hint?: string;
   fields?: Record<string, FieldSpec>;
   entry?: FieldSpec;
