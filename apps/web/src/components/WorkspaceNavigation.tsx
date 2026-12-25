@@ -600,6 +600,7 @@ export function Sidebar({ active, navigate, focused }: NavigationProps & { focus
 }
 
 interface MobileProps extends NavigationProps {
+  onSearch: () => void;
   aiBusy: boolean;
   aiPending: boolean;
   onAssistant: () => void;
@@ -609,6 +610,7 @@ interface MobileProps extends NavigationProps {
 
 export function MobileNavigation({
   active,
+  onSearch,
   navigate,
   aiBusy,
   aiPending,
@@ -898,6 +900,10 @@ export function MobileNavigation({
                 )}
                 <div className="space-y-1.5 border-t border-ink/8 pt-2">
                   <h3 className="px-1 text-xs font-medium text-zinc-400">开发工具</h3>
+                  <button type="button" className="action w-full justify-start"
+                    onClick={() => { closeMenu(); onSearch(); }}>
+                    <Search size={18} /> 项目搜索
+                  </button>
                   {toolsGroup.entries.map(({ id, icon: Icon, label }) => (
                     <button
                       key={id}

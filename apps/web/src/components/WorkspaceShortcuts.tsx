@@ -1,0 +1,164 @@
+import { Clock3, Search, Star } from "lucide-react";
+import { useState } from "react";
+import { useProjectStore } from "../store/projectStore.js";
+import type { WorkspacePreferences } from "../store/workspacePreferences.js";
+import { moduleGroups, modules, type Navigate } from "../workspace.js";
+import { Panel } from "./Panel.js";
+import { baseName } from "./fileOperations.js";
+
+function matchesModule(m: { label: string; id: string }, group: string, query: string) {
+  return (m.label + " " + m.id + " " + group).toLowerCase().includes(query.trim().toLowerCase());
+}
+
+export function WorkspaceShortcuts({
+  preferences: { recent, favorites, toggleFavorite },
+  open,
+  navigate,
+  search,
+}: {
+  preferences: WorkspacePreferences;
+  open: (path: string) => void;
+  navigate: Navigate;
+  search: () => void;
+}) {
+  const [manage, setManage] = useState(false);
+  const [query, setQuery] = useState("");
+  const files = useProjectStore((s) => s.snapshot.files);
+  const references = useProjectStore((s) => s.references);
+  const paths = recent.filter((path) => files[path]);
+  const saved = favorites.flatMap((id) => modules.filter((m) => m.id === id));
+  return (
+    <section className="space-y-3 rounded-xl border border-ink/9 bg-zinc-900 p-3.5">
+      <div className="flex items-center gap-2">
+        <Star size={15} className="text-amber-300" />
+        <h2 className="text-sm font-semibold">收藏模块</h2>
+        <button
+          type="button"
+          className="action min-h-8 px-2 text-xs text-emerald-300"
+          onClick={() => {
+            setQuery("");
+            setManage(true);
+          }}
+        >
+          {saved.length ? "管理收藏" : "添加收藏"}
+        </button>
+        <button
+          type="button"
+          className="action ghost-outline ml-auto min-h-8 px-2 text-xs"
+          onClick={search}
+        >
+          <Search size={14} /> 项目搜索
+        </button>
+      </div>
+      {saved.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {saved.map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              type="button"
+              className="action ghost-outline text-xs"
+              onClick={() => navigate(id)}
+            >
+              <Icon size={15} className="text-emerald-300" /> {label}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="flex items-center gap-2 border-t border-ink/8 pt-3">
+        <Clock3 size={15} className="text-zinc-400" />
+        <h2 className="text-sm font-semibold">最近编辑</h2>
+        {!paths.length && <span className="text-xs text-zinc-400">修改过的资源会显示在这里</span>}
+      </div>
+      {paths.length > 0 && (
+        <div className="grid gap-2 @md:grid-cols-2 @3xl:grid-cols-3">
+          {paths.map((path) => {
+            const entry = modules.find((m) => m.id !== "references" && m.matches(path))!;
+            const file = files[path];
+            const Icon = entry.icon;
+            const resource = references.byPath.get(path)?.[0];
+            const label = resource?.kind === "item" && resource.label;
+            return (
+              <button
+                key={path}
+                type="button"
+                title={path}
+                onClick={() => open(path)}
+                className="surface-interactive flex min-w-0 items-center gap-2 rounded-lg border border-ink/8 bg-zinc-950/40 p-2 text-left"
+              >
+                {file?.kind === "binary" && /\.png$/i.test(path) ? (
+                  <img
+                    alt=""
+                    src={"data:image/png;base64," + file.base64}
+                    className="size-8 object-contain [image-rendering:pixelated]"
+                  />
+                ) : (
+                  <Icon size={17} className="mx-1.5 shrink-0 text-emerald-300" />
+                )}
+                <span className="min-w-0">
+                  <strong className="block truncate text-xs font-medium">
+                    {label || baseName(path)}
+                  </strong>
+                  <span className="block truncate font-mono text-[11px] text-zinc-400">{path}</span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {manage && (
+        <Panel title="管理收藏模块" layout="picker" onClose={() => setManage(false)}>
+          <input
+            className="control m-3 shrink-0"
+            type="search"
+            aria-label="筛选收藏模块"
+            placeholder="输入模块名称…"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 pb-4">
+            {!moduleGroups.some((g) => g.entries.some((m) => matchesModule(m, g.label, query))) && (
+              <p className="p-3 text-sm text-zinc-400">没有匹配的模块</p>
+            )}
+            {moduleGroups.map((group) => {
+              const entries = group.entries.filter((m) => matchesModule(m, group.label, query));
+              if (!entries.length) return null;
+              return (
+                <div key={group.id}>
+                  <h3 className="mb-1 text-xs text-zinc-400">{group.label}</h3>
+                  <div className="grid grid-cols-2 gap-1 sm:grid-cols-3">
+                    {entries.map(({ id, label }) => {
+                      const active = favorites.includes(id);
+                      return (
+                        <button
+                          type="button"
+                          key={id}
+                          aria-pressed={active}
+                          onClick={() => toggleFavorite(id)}
+                          className="action min-w-0 justify-start px-2 text-xs"
+                        >
+                          <Star
+                            size={14}
+                            className={active ? "shrink-0 fill-current text-amber-300" : "shrink-0"}
+                          />
+                          <span className="truncate">{label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          <div className="flex items-center justify-between border-t border-ink/8 p-3">
+            <span className="text-xs text-zinc-400">
+              已收藏 {saved.length} 个 · 仅保存在此浏览器
+            </span>
+            <button type="button" className="action primary" onClick={() => setManage(false)}>
+              完成
+            </button>
+          </div>
+        </Panel>
+      )}
+    </section>
+  );
+}

@@ -28,6 +28,7 @@ import { AccountPanel } from "./components/AccountPanel.js";
 import { MobileNavigation, Sidebar } from "./components/WorkspaceNavigation.js";
 import { flushProject, saveConflictCopy, useProjectStore } from "./store/projectStore.js";
 import { readLocation, rememberLocation } from "./store/editorLocation.js";
+import { useWorkspacePreferences } from "./store/workspacePreferences.js";
 import { toggleTheme, useTheme } from "./theme.js";
 import { type Section, type WorkspaceId, modules } from "./workspace.js";
 
@@ -124,6 +125,8 @@ export function App({ localOnly }: { localOnly: boolean }) {
     setPage({ id, section });
   }
   const editorTabs = useEditorTabs(page.id, page.section, navigate);
+  const preferences = useWorkspacePreferences();
+  const searchProject = () => openPickerRef.current?.("files");
   function closeTool() {
     setTool(null);
   }
@@ -256,9 +259,9 @@ export function App({ localOnly }: { localOnly: boolean }) {
           <button
             type="button"
             className="action ghost-outline hidden h-8 min-h-8 gap-2 px-2 text-xs text-zinc-400 md:inline-flex lg:px-2.5"
-            title="快速打开文件 (Ctrl+P)"
-            aria-label="快速打开文件"
-            onClick={() => openPickerRef.current?.("files")}
+            title="项目搜索与快速打开 (Ctrl+P)"
+            aria-label="项目搜索与快速打开"
+            onClick={searchProject}
           >
             <Search size={14} />
             <span className="hidden lg:inline">快速打开</span>
@@ -362,6 +365,9 @@ export function App({ localOnly }: { localOnly: boolean }) {
               ) : (
                 <ProjectOverview
                   paths={paths}
+                  preferences={preferences}
+                  open={editorTabs.open}
+                  search={searchProject}
                   navigate={navigate}
                   onNew={() => setTool("new")}
                   onResume={() => openProject(true)}
@@ -386,6 +392,7 @@ export function App({ localOnly }: { localOnly: boolean }) {
 
       <MobileNavigation
         active={active}
+        onSearch={searchProject}
         navigate={navigate}
         aiBusy={aiBusy}
         aiPending={aiPending}

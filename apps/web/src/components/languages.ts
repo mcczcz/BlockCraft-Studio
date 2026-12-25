@@ -71,7 +71,7 @@ const resources = {
   entities: ["minecraft:entity", "entity", "实体"],
 } as const;
 
-export function languageResource(snapshot: VfsSnapshot, path: string) {
+export function resourceIdentity(snapshot: VfsSnapshot, path: string) {
   const kind = /^BP\/(items|blocks|entities)\/.+\.json$/i.exec(path)?.[1]?.toLowerCase() as
     | keyof typeof resources
     | undefined;
@@ -83,7 +83,12 @@ export function languageResource(snapshot: VfsSnapshot, path: string) {
   const display = obj(body.components)["minecraft:display_name"];
   const explicit = str(display) || str(obj(display).value);
   const key = explicit || `${prefix}.${id}.name`;
-  if (validKey(key)) return { kind, path, label, id, key, explicit };
+  return { kind, path, label, id, key, explicit };
+}
+
+export function languageResource(snapshot: VfsSnapshot, path: string) {
+  const source = resourceIdentity(snapshot, path);
+  if (source && validKey(source.key)) return source;
 }
 
 type Source = NonNullable<ReturnType<typeof languageResource>>;

@@ -3,10 +3,11 @@ import { useMemo } from "react";
 import { useProjectStore } from "../store/projectStore.js";
 
 const limit = 200;
-function findMatches(
+export function findMatches(
   paths: string[],
   files: ReturnType<typeof useProjectStore.getState>["snapshot"]["files"],
   query: string,
+  max = limit,
 ) {
   const matches = [];
   const pattern = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
@@ -32,7 +33,7 @@ function findMatches(
         hit: text.slice(start, end),
         after: text.slice(end, end + 60).split("\n")[0],
       });
-      if (matches.length > limit) return matches;
+      if (matches.length > max) return matches;
     }
   }
   return matches;

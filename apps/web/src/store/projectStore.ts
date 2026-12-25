@@ -497,6 +497,7 @@ export async function deleteLocalProject(id: string) {
       const key = localStorage.key(index);
       if (key === editorPrefix || key?.startsWith(folderPrefix)) localStorage.removeItem(key);
     }
+    localStorage.removeItem(`studio-recent-edits:guest:${id}`);
     sessionStorage.removeItem(tabsKey);
   } catch {
     // IndexedDB deletion remains complete when browser storage is unavailable.

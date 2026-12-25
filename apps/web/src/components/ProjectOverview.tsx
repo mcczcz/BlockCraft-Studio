@@ -22,6 +22,8 @@ import {
   singletonModules,
 } from "../workspace.js";
 import { ItemArt } from "./ItemArt.js";
+import { WorkspaceShortcuts } from "./WorkspaceShortcuts.js";
+import type { WorkspacePreferences } from "../store/workspacePreferences.js";
 import { issueRange } from "./ValidationPanel.js";
 import { EditorAI } from "./assistant/EditorAI.js";
 import { summarizeItemStats } from "./itemSummary.js";
@@ -78,6 +80,9 @@ function accentFor(entry: WorkspaceModule): string {
 }
 
 interface OverviewProps {
+  preferences: WorkspacePreferences;
+  open: (path: string) => void;
+  search: () => void;
   paths: string[];
   navigate: Navigate;
   onNew: () => void;
@@ -85,7 +90,7 @@ interface OverviewProps {
   onValidation: () => void;
 }
 
-export function ProjectOverview({ paths, navigate, onNew, onResume, onValidation }: OverviewProps) {
+export function ProjectOverview({ paths, navigate, onNew, onResume, onValidation, preferences, open, search }: OverviewProps) {
   const projectName = useProjectStore((s) => s.projectName);
   const namespace = useProjectStore((s) => s.namespace);
   const snapshot = useProjectStore((s) => s.snapshot);
@@ -352,6 +357,8 @@ export function ProjectOverview({ paths, navigate, onNew, onResume, onValidation
             <EditorAI kind="project" />
           </div>
         </section>
+
+        <WorkspaceShortcuts preferences={preferences} open={open} navigate={navigate} search={search} />
 
         {analysisStatus === "ready" && validation.issues.length > 0 && (
           <section className="overflow-hidden rounded-xl border border-amber-400/25 bg-zinc-900">
