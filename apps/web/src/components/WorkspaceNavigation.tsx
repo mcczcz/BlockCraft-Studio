@@ -101,6 +101,40 @@ function useModuleCounts() {
   }, [paths]);
 }
 
+function PackGroups({
+  groups,
+  counts,
+  active,
+  children,
+}: {
+  groups: typeof moduleGroups;
+  counts: Map<GroupId, number>;
+  active?: WorkspaceModule;
+  children: (group: (typeof moduleGroups)[number]) => ReactNode;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const used = groups.filter((group) => group.id === active?.group || counts.get(group.id));
+  const hiddenCount = groups.length - used.length;
+
+  return (
+    <>
+      {(expanded ? groups : used).map(children)}
+      {hiddenCount > 0 && (
+        <button
+          type="button"
+          aria-expanded={expanded}
+          className="action min-h-8 w-full justify-start gap-1.5 px-2 text-[13px] text-zinc-400"
+          onClick={() => setExpanded(!expanded)}
+        >
+          {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+          {expanded ? "收起更多模块" : "更多模块"}
+          <span className="ml-auto tabular-nums">{hiddenCount} 组</span>
+        </button>
+      )}
+    </>
+  );
+}
+
 export function Sidebar({ active, navigate, focused }: NavigationProps & { focused: boolean }) {
   const { counts, groupCounts, bpFiles, rpFiles } = useModuleCounts();
   const [collapsed, setCollapsed] = useState(false);
@@ -511,7 +545,9 @@ export function Sidebar({ active, navigate, focused }: NavigationProps & { focus
                   );
                 })}
                 <div className="pt-1">
-                  {bpAdvancedGroups.map((group) => renderCollapsibleGroup(group))}
+                  <PackGroups groups={bpAdvancedGroups} counts={groupCounts} active={active}>
+                    {renderCollapsibleGroup}
+                  </PackGroups>
                 </div>
               </div>
             )}
@@ -550,7 +586,9 @@ export function Sidebar({ active, navigate, focused }: NavigationProps & { focus
                   );
                 })}
                 <div className="pt-1">
-                  {rpAdvancedGroups.map((group) => renderCollapsibleGroup(group))}
+                  <PackGroups groups={rpAdvancedGroups} counts={groupCounts} active={active}>
+                    {renderCollapsibleGroup}
+                  </PackGroups>
                 </div>
               </div>
             )}
@@ -802,8 +840,8 @@ export function MobileNavigation({
                       })}
                     </div>
                     <div className="space-y-1.5 border-t border-ink/8 pt-2">
-                      <h3 className="px-1 text-[13px] font-medium text-zinc-400">更多模块</h3>
-                      {activeAdvancedGroups.map((group) => {
+                      <PackGroups groups={activeAdvancedGroups} counts={groupCounts} active={active}>
+                      {(group) => {
                         const isOpen = openGroup === group.id;
                         const total = groupCounts.get(group.id) ?? 0;
                         return (
@@ -866,7 +904,8 @@ export function MobileNavigation({
                             )}
                           </div>
                         );
-                      })}
+                      }}
+                      </PackGroups>
                     </div>
                   </>
                 )}

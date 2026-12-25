@@ -2,7 +2,7 @@ import { Clock3, Search, Star } from "lucide-react";
 import { useState } from "react";
 import { useProjectStore } from "../store/projectStore.js";
 import type { WorkspacePreferences } from "../store/workspacePreferences.js";
-import { moduleGroups, modules, type Navigate } from "../workspace.js";
+import { moduleGroups, modules, type Navigate, type WorkspaceModule } from "../workspace.js";
 import { Panel } from "./Panel.js";
 import { baseName } from "./fileOperations.js";
 
@@ -25,7 +25,7 @@ export function RecentEdits({
   const references = useProjectStore((s) => s.references);
   const paths = recent.filter((path) => files[path]);
   return (
-    <section className="space-y-2 rounded-xl border border-ink/9 bg-zinc-900 p-3.5">
+    <section className="surface @container flex flex-col gap-3 p-3 @sm:p-4">
       <div className="flex items-center gap-2">
         <Clock3 size={16} className="text-emerald-300" />
         <h2 className="text-sm font-semibold">最近修改</h2>
@@ -38,8 +38,8 @@ export function RecentEdits({
         </button>
       </div>
       {!paths.length && (
-        <p className="text-[13px] text-zinc-300">
-          修改过的资源会显示在这里。
+        <p className="flex min-h-24 flex-1 flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-ink/12 bg-zinc-950/30 text-[13px] text-zinc-400">
+          修改过的资源会显示在这里
           <button
             type="button"
             className="text-emerald-300 hover:underline"
@@ -50,7 +50,7 @@ export function RecentEdits({
         </p>
       )}
       {paths.length > 0 && (
-        <div className="grid gap-2 @md:grid-cols-2 @3xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-2 @[26rem]:grid-cols-2">
           {paths.map((path) => {
             const entry = modules.find((m) => m.id !== "references" && m.matches(path))!;
             const file = files[path];
@@ -69,7 +69,7 @@ export function RecentEdits({
                   <img
                     alt=""
                     src={"data:image/png;base64," + file.base64}
-                    className="size-8 object-contain [image-rendering:pixelated]"
+                    className="size-8 shrink-0 object-contain [image-rendering:pixelated]"
                   />
                 ) : (
                   <Icon size={17} className="mx-1.5 shrink-0 text-emerald-300" />
@@ -78,7 +78,7 @@ export function RecentEdits({
                   <strong className="block truncate text-sm font-medium text-zinc-100">
                     {label || baseName(path)}
                   </strong>
-                  <span className="block truncate font-mono text-[13px] text-zinc-400">{path}</span>
+                  <span className="block truncate font-mono text-xs text-zinc-400">{path}</span>
                 </span>
               </button>
             );
@@ -91,9 +91,11 @@ export function RecentEdits({
 
 export function WorkspaceShortcuts({
   preferences: { favorites, toggleFavorite },
+  accentFor,
   navigate,
 }: {
   preferences: WorkspacePreferences;
+  accentFor: (entry: WorkspaceModule) => string;
   navigate: Navigate;
 }) {
   const [manage, setManage] = useState(false);
@@ -103,7 +105,7 @@ export function WorkspaceShortcuts({
     (m) => ["items", "blocks", "recipes", "textures"].includes(m.id) && !favorites.includes(m.id),
   );
   return (
-    <section className="space-y-2 rounded-xl border border-ink/9 bg-zinc-900 p-3.5">
+    <section className="surface @container flex flex-col gap-3 p-3 @sm:p-4">
       <div className="flex items-center gap-2">
         <Star size={16} className="text-amber-300" />
         <h2 className="text-sm font-semibold">常用与收藏</h2>
@@ -118,19 +120,27 @@ export function WorkspaceShortcuts({
           {saved.length ? "管理收藏" : "添加收藏"}
         </button>
       </div>
-      <div className="flex flex-wrap gap-2">
-        {[...saved, ...common].map(({ id, label, icon: Icon }) => (
-          <button
-            key={id}
-            type="button"
-            className="action ghost-outline text-sm"
-            onClick={() => navigate(id)}
-          >
-            <Icon size={16} className="text-emerald-300" />
-            {label}
-            {favorites.includes(id) && <Star size={13} className="fill-current text-amber-300" />}
-          </button>
-        ))}
+      <div className="grid grid-cols-2 gap-2 @md:grid-cols-3 @2xl:grid-cols-4">
+        {[...saved, ...common].map((entry) => {
+          const { id, label, icon: Icon } = entry;
+          return (
+            <button
+              key={id}
+              type="button"
+              title={label}
+              className="surface-interactive flex min-w-0 items-center gap-2 rounded-lg border border-ink/8 bg-zinc-950/40 p-2 text-left"
+              onClick={() => navigate(id)}
+            >
+              <span className={`grid size-8 shrink-0 place-items-center rounded-md ${accentFor(entry)}`}>
+                <Icon size={17} />
+              </span>
+              <span className="min-w-0 flex-1 truncate font-medium">{label}</span>
+              {favorites.includes(id) && (
+                <Star size={13} className="shrink-0 fill-current text-amber-300" />
+              )}
+            </button>
+          );
+        })}
       </div>
       {manage && (
         <Panel title="管理收藏模块" layout="picker" onClose={() => setManage(false)}>

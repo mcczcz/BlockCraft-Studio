@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Files,
   FolderPlus,
   Plus,
   Search,
@@ -152,92 +153,109 @@ export function ProjectOverview({ paths, navigate, onNew, onResume, onValidation
 
   return (
     <div className="min-w-0 flex-1 overflow-y-auto">
-      <div className="page @container space-y-4">
-        <section className="surface grid grid-cols-1 items-center gap-4 @4xl:grid-cols-[minmax(0,1fr)_auto]">
-          <div className="flex min-w-0 items-center gap-3">
-            {icon?.kind === "binary" && (
-              <img
-                className="size-11 shrink-0 rounded-lg border border-ink/10 object-contain [image-rendering:pixelated]"
-                src={`data:image/png;base64,${icon.base64}`}
-                alt=""
-              />
-            )}
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h1
-                  className="truncate text-lg font-semibold tracking-tight sm:text-xl"
-                  title={projectName}
-                >
+      <div className="page @container space-y-4 px-3 sm:px-5 lg:px-6">
+        <section className="overflow-hidden rounded-2xl border border-ink/10 bg-zinc-900">
+          <div className="grid items-center gap-4 bg-linear-to-r from-emerald-400/8 to-transparent p-4 @lg:p-5 @5xl:grid-cols-[minmax(0,1fr)_auto]">
+            <div className="flex min-w-0 items-center gap-3 @lg:gap-4">
+              {icon?.kind === "binary" ? (
+                <img
+                  className="size-12 shrink-0 rounded-xl border border-ink/10 object-contain [image-rendering:pixelated] @lg:size-14"
+                  src={`data:image/png;base64,${icon.base64}`}
+                  alt=""
+                />
+              ) : (
+                <svg viewBox="0 0 48 48" className="size-12 shrink-0 @lg:size-14" aria-hidden="true">
+                  <path fill="#906042" d="M3 12 24 23v23L3 35Z" />
+                  <path fill="#684332" d="M45 12 24 23v23l21-11Z" />
+                  <path fill="#bc8150" d="m6 24 6 3v5l-6-3Zm9 10 5 2.6v5L15 39Z" />
+                  <path fill="#492f28" d="m28 32 6-3v6l-6 3Zm10-4 4-2v4l-4 2Z" />
+                  <path fill="#239968" d="m3 12 21 11v9l-6-3v-4l-6-3v4l-5-2.5v-4l-4-2Z" />
+                  <path fill="#116349" d="M45 12 24 23v9l6-3v-4l5-2.5v5l5-2.5v-5l5-2.5Z" />
+                  <path fill="#55d990" d="M3 12 24 1l21 11-21 11Z" />
+                  <path fill="#99f6ab" d="m9 12 6-3 6 3-6 3Zm13-6 4-2 4 2-4 2Z" />
+                  <path fill="#34b879" d="m24 16 9-5 6 3-9 5Z" />
+                </svg>
+              )}
+              <div className="min-w-0">
+                <h1 className="truncate text-xl font-semibold tracking-tight @lg:text-2xl" title={projectName}>
                   {projectName}
                 </h1>
-                <code className="chip max-w-full break-all font-mono text-zinc-300" title={namespace}>
-                  {namespace}
-                </code>
-              </div>
-              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-zinc-400">
-                <span>Bedrock {TARGET_BEDROCK_VERSION}</span>
-                <button
-                  type="button"
-                  className="tabular-nums transition-colors hover:text-zinc-100"
-                  onClick={() => navigate("files")}
-                >
-                  共 {paths.length} 文件（BP {bpCount} · RP {rpCount}）
-                </button>
-                {analysisStatus === "ready" && (
-                  <button
-                    type="button"
-                    onClick={onValidation}
-                    className={`inline-flex items-center gap-1 transition-colors hover:underline ${
-                      errorCount > 0
-                        ? "text-red-300"
-                        : warningCount > 0
-                          ? "text-amber-300"
-                          : "text-emerald-300"
-                    }`}
-                  >
-                    {validation.issues.length === 0 ? (
-                      <>
-                        <CheckCircle2 size={13} />
-                        校验通过
-                      </>
-                    ) : (
-                      <>
-                        <AlertCircle size={13} />
-                        {errorCount > 0 && `${errorCount} 错误`}
-                        {errorCount > 0 && warningCount > 0 && " · "}
-                        {warningCount > 0 && `${warningCount} 警告`}
-                      </>
-                    )}
-                  </button>
-                )}
+                <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-zinc-400">
+                  <code className="max-w-full truncate text-emerald-300" title={namespace}>
+                    {namespace}
+                  </code>
+                  <span>Bedrock {TARGET_BEDROCK_VERSION}</span>
+                </div>
               </div>
             </div>
+            <div className="grid min-w-0 grid-cols-2 gap-2 @[28rem]:flex">
+              <button
+                type="button"
+                className="action primary col-span-2 min-w-0 @[28rem]:flex-auto"
+                title={selected ?? undefined}
+                onClick={selected ? onResume : () => navigate("items", "create")}
+              >
+                {selected ? <ArrowRight size={15} /> : <Plus size={15} />}
+                <span>{selected ? "继续编辑" : "新建物品"}</span>
+                {selected && (
+                  <span className="min-w-0 max-w-28 truncate border-l border-current/25 pl-2 text-[13px] font-normal opacity-90">
+                    {resumeName}
+                  </span>
+                )}
+              </button>
+              <button type="button" onClick={onNew} className="action ghost-outline">
+                <FolderPlus size={15} />
+                新建项目
+              </button>
+              <EditorAI kind="project" label="AI 辅助" />
+            </div>
           </div>
-
-          <div className="grid min-w-0 grid-cols-2 gap-2 @xl:flex">
+          <div className="flex flex-wrap items-center gap-x-3 border-t border-ink/8 px-4 py-1 text-[13px] tabular-nums @lg:px-5">
             <button
               type="button"
-              className="action primary col-span-2 min-w-0 @xl:flex-auto"
-              title={selected ?? undefined}
-              onClick={selected ? onResume : () => navigate("items", "create")}
+              className="flex min-h-9 flex-wrap items-center gap-x-3 text-zinc-400 transition-colors hover:text-ink"
+              onClick={() => navigate("files")}
             >
-              {selected ? <ArrowRight size={15} /> : <Plus size={15} />}
-              <span>{selected ? "继续编辑" : "新建物品"}</span>
-              {selected && (
-                <span className="max-w-28 truncate border-l border-current/25 pl-2 text-[13px] font-normal opacity-90">
-                  {resumeName}
-                </span>
-              )}
+              <span className="inline-flex items-center gap-1.5 font-medium text-zinc-200">
+                <Files size={15} /> 共 {paths.length} 个文件
+              </span>
+              <span>BP {bpCount}</span>
+              <span>RP {rpCount}</span>
             </button>
-            <button type="button" onClick={onNew} className="action ghost-outline">
-              <FolderPlus size={15} />
-              新建项目
-            </button>
-            <EditorAI kind="project" label="AI 辅助" />
+            {analysisStatus === "ready" && (
+              <button
+                type="button"
+                onClick={onValidation}
+                className={`ml-auto inline-flex items-center gap-1.5 transition-colors hover:underline ${
+                  errorCount > 0
+                    ? "text-red-300"
+                    : warningCount > 0
+                      ? "text-amber-300"
+                      : "text-emerald-300"
+                }`}
+              >
+                {validation.issues.length === 0 ? (
+                  <>
+                    <CheckCircle2 size={15} />
+                    校验通过
+                  </>
+                ) : (
+                  <>
+                    <AlertCircle size={15} />
+                    {errorCount > 0 && `${errorCount} 错误`}
+                    {errorCount > 0 && warningCount > 0 && " · "}
+                    {warningCount > 0 && `${warningCount} 警告`}
+                  </>
+                )}
+              </button>
+            )}
           </div>
         </section>
 
-        <RecentEdits recent={preferences.recent} open={open} navigate={navigate} search={search} />
+        <div className="grid grid-cols-1 gap-4 @4xl:grid-cols-[minmax(0,3fr)_minmax(19rem,2fr)]">
+          <RecentEdits recent={preferences.recent} open={open} navigate={navigate} search={search} />
+          <WorkspaceShortcuts preferences={preferences} navigate={navigate} accentFor={accentFor} />
+        </div>
 
         {analysisStatus === "ready" && validation.issues.length > 0 && (
           <section className="overflow-hidden rounded-xl border border-amber-400/25 bg-zinc-900">
@@ -290,8 +308,6 @@ export function ProjectOverview({ paths, navigate, onNew, onResume, onValidation
           </section>
         )}
 
-        <WorkspaceShortcuts preferences={preferences} navigate={navigate} />
-
         <section className="overflow-hidden rounded-xl border border-ink/9 bg-zinc-900">
           <button
             type="button"
@@ -314,8 +330,8 @@ export function ProjectOverview({ paths, navigate, onNew, onResume, onValidation
           </button>
           {showCatalog && (
             <div className="space-y-4 border-t border-ink/8 p-4">
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="flex flex-wrap gap-0.5 rounded-lg border border-ink/8 bg-ink/[0.03] p-0.5">
+              <div className="flex flex-col gap-2 @2xl:flex-row @2xl:justify-between">
+                <div className="grid grid-cols-2 gap-0.5 @[24rem]:flex rounded-lg border border-ink/8 bg-ink/[0.03] p-0.5">
                   {(
                     [
                       ["all", "全部"],
@@ -340,7 +356,7 @@ export function ProjectOverview({ paths, navigate, onNew, onResume, onValidation
                     </button>
                   ))}
                 </div>
-                <div className="relative min-w-44 flex-1 sm:max-w-xs">
+                <div className="relative min-w-0 @2xl:w-72">
                   <Search
                     size={14}
                     className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-zinc-400"
@@ -349,7 +365,7 @@ export function ProjectOverview({ paths, navigate, onNew, onResume, onValidation
                     type="search"
                     value={catalogQuery}
                     onChange={(e) => setCatalogQuery(e.target.value)}
-                    placeholder="搜索模块，如 粒子、生物群系、声音、UI…"
+                    placeholder="搜索模块，如粒子、声音、UI…"
                     aria-label="搜索全部模块"
                     className="control min-h-8 w-full py-1 pl-8.5 text-[13px]"
                   />
@@ -375,7 +391,7 @@ export function ProjectOverview({ paths, navigate, onNew, onResume, onValidation
                         </span>
                         <h3 className="text-[13px] font-medium text-zinc-300">{group.label}</h3>
                       </div>
-                      <div className="grid grid-cols-1 gap-2 @[22rem]:grid-cols-2 @lg:grid-cols-3 @3xl:grid-cols-4">
+                      <div className="grid grid-cols-1 gap-2 @[26rem]:grid-cols-2 @2xl:grid-cols-3 @4xl:grid-cols-4">
                         {group.entries.map((entry) => {
                           const { id, label, icon: Icon } = entry;
                           const count = counts.get(id) ?? 0;
@@ -445,7 +461,7 @@ export function ProjectOverview({ paths, navigate, onNew, onResume, onValidation
                 </button>
               )}
             </div>
-            <div className="grid grid-cols-1 gap-3 @[20rem]:grid-cols-2 @xl:grid-cols-3 @3xl:grid-cols-4">
+            <div className="grid grid-cols-1 gap-3 @[19rem]:grid-cols-2 @xl:grid-cols-3 @3xl:grid-cols-4 @6xl:grid-cols-5">
               {items.map((item) => {
                 const name = item.displayNameZh || item.displayNameEn || item.identifier;
                 const stats = summarizeItemStats(item);
