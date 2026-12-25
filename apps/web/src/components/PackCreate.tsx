@@ -4,6 +4,7 @@ import { useProjectStore } from "../store/projectStore.js";
 import { AudioPreview } from "./AudioPreview.js";
 import { Field } from "./DefinitionForm.js";
 import { Panel } from "./Panel.js";
+import { DefinitionTemplates } from "./VanillaPicker.js";
 import { isRow, obj } from "./blockLoot.js";
 import {
   editDocument,
@@ -81,7 +82,7 @@ export function PackCreate({
   kind: PackKind;
   paths: string[];
   onClose: () => void;
-  onCreated: (path: string) => void;
+  onCreated: (path: string, mode?: "gui" | "code") => void;
 }) {
   const files = useProjectStore((s) => s.snapshot.files);
   const allPaths = useProjectStore((s) => s.paths);
@@ -166,6 +167,7 @@ export function PackCreate({
           create();
         }}
       >
+        <DefinitionTemplates kind={kind} onOpen={onCreated} />
         {(biome ||
           kind === "animation_controllers" ||
           kind === "animations" ||

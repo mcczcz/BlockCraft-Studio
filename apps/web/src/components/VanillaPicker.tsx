@@ -3,13 +3,32 @@ import { readRecipe, TARGET_BEDROCK_VERSION } from "@mc-studio/bedrock";
 import { BookOpen, Box, Search } from "lucide-react";
 import { useState, useEffect, useMemo } from "react";
 import { useProjectStore } from "../store/projectStore.js";
-import { addTemplate, templates, useVanilla, type Template, type PackKind } from "../vanilla.js";
+import { addTemplate, hasVanillaDefinitions, templates, useVanilla, type Template, type PackKind } from "../vanilla.js";
+import { labels, type LibraryId } from "./resourceImpact.js";
+import { blockInfo, editable, isRow, readJson } from "./blockLoot.js";
+import { entityInfo } from "./entity.js";
+import { tradeTiers } from "./trade.js";
+import { packInfo } from "./packDefinitions.js";
 import { Panel } from "./Panel.js";
 
 interface Props {
   kind: PackKind;
   onOpen?: (path: string, mode: "gui" | "code") => void;
   onDraft?: (entry: Template) => void;
+}
+type OpenTemplate = NonNullable<Props["onOpen"]>;
+
+export function DefinitionTemplates({ kind, onOpen }: { kind: LibraryId; onOpen: OpenTemplate }) {
+  return hasVanillaDefinitions(kind) ? <VanillaButton kind={kind} onOpen={onOpen} /> : null;
+}
+
+function supportsForm(kind: PackKind, path: string, data: unknown) {
+  if (!hasVanillaDefinitions(kind)) return true;
+  const doc = isRow(data) ? data : undefined;
+  if (kind === "blocks" || kind === "loot_tables") return editable(doc, kind);
+  if (kind === "entities" || kind === "spawn_rules") return entityInfo(doc, kind).valid;
+  if (kind === "trading") return !!tradeTiers(doc);
+  return packInfo(path, Array.isArray(data) ? { __array: data } : doc, kind).valid;
 }
 export function VanillaButton(props: Props) {
   const [show, setShow] = useState(false);
@@ -28,7 +47,8 @@ export function VanillaButton(props: Props) {
   );
 }
 function VanillaPicker({ kind, onOpen, onDraft, close }: Props & { close: () => void }) {
-  const { assets, error } = useVanilla();
+  const definition = hasVanillaDefinitions(kind);
+  const { assets, error } = useVanilla(!definition);
   const [list, setList] = useState<Template[]>();
   const [query, setQuery] = useState("");
   const [type, setType] = useState("");
@@ -42,7 +62,7 @@ function VanillaPicker({ kind, onOpen, onDraft, close }: Props & { close: () => 
   const selectFile = useProjectStore((s) => s.selectFile);
   const applySnapshot = useProjectStore((s) => s.applySnapshot);
   useEffect(() => {
-    if (!assets) return;
+    if (!definition && !assets) return;
     let live = true;
     templates(kind, assets).then(
       (rows) => {
@@ -55,30 +75,40 @@ function VanillaPicker({ kind, onOpen, onDraft, close }: Props & { close: () => 
     return () => {
       live = false;
     };
-  }, [kind, assets]);
+  }, [kind, assets, definition]);
+  const types = useMemo(() => [...new Set(list?.map((t) => t.type))], [list]);
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
     return (
       list?.filter(
         (t) =>
           (!type || type === t.type) &&
-          [t.name, t.id, t.path].some((s) => s.toLowerCase().includes(q)),
+          [t.name, t.id, t.path, t.keywords].some((s) => s?.toLowerCase().includes(q)),
       ) ?? []
     );
   }, [query, type, list]);
   const current = selected ?? visible[0];
-  const analyzing = !ready && !onDraft && kind !== "textures";
-  const existing =
-    current &&
-    (kind === "textures"
-      ? snapshot.files[current.path]
-        ? current.path
-        : undefined
-      : Array.from(references.nodes.values()).find(
-          (r) => r.kind === (kind === "items" ? "item" : "recipe") && r.id === current.id && r.path,
-        )?.path);
-  const raw = current?.doc ? JSON.stringify(current.doc, null, 2) : "";
-  let mode: "gui" | "code" = "gui";
+  const analyzing = !ready && !onDraft && (kind === "items" || kind === "recipes");
+  const existing = useMemo(() => {
+    if (!current) return;
+    if (kind === "items" || kind === "recipes") {
+      return Array.from(references.nodes.values()).find(
+        (r) => r.kind === (kind === "items" ? "item" : "recipe") && r.id === current.id && r.path,
+      )?.path;
+    }
+    const paths = Object.keys(snapshot.files);
+    const target = current.path.toLowerCase();
+    const match = paths.find((path) => path.toLowerCase() === target);
+    if (match || (kind !== "entities" && kind !== "spawn_rules" && kind !== "blocks")) return match;
+    return paths.find((path) => {
+      if (!path.toLowerCase().startsWith("bp/" + kind + "/")) return false;
+      const doc = readJson(snapshot, path);
+      const info = kind === "blocks" ? blockInfo(doc ?? {}) : entityInfo(doc, kind);
+      return info.identifier === current.id;
+    });
+  }, [current, kind, snapshot, references]);
+  const raw = useMemo(() => current?.doc ? JSON.stringify(current.doc, null, 2) : "", [current]);
+  let mode: "gui" | "code" = current && !supportsForm(kind, current.path, current.doc) ? "code" : "gui";
   if (kind === "recipes" && raw) {
     try {
       readRecipe(raw);
@@ -87,7 +117,7 @@ function VanillaPicker({ kind, onOpen, onDraft, close }: Props & { close: () => 
     }
   }
   function choose() {
-    if (!current || !assets) return;
+    if (!current) return;
     try {
       if (onDraft) {
         onDraft(current);
@@ -104,7 +134,7 @@ function VanillaPicker({ kind, onOpen, onDraft, close }: Props & { close: () => 
     }
   }
   const preview = current && assets?.textures[current.texture];
-  const label = kind === "items" ? "物品" : kind === "recipes" ? "配方" : "贴图";
+  const label = labels[kind];
   return (
     <Panel
       title={"原版模板包 · " + label + " · BE " + TARGET_BEDROCK_VERSION}
@@ -128,7 +158,7 @@ function VanillaPicker({ kind, onOpen, onDraft, close }: Props & { close: () => 
             }}
           />
         </label>
-        {kind !== "items" && (
+        {types.length > 1 && (
           <select
             aria-label="模板分类"
             className="control max-w-[40%]"
@@ -141,7 +171,7 @@ function VanillaPicker({ kind, onOpen, onDraft, close }: Props & { close: () => 
             }}
           >
             <option value="">全部{label}</option>
-            {[...new Set(list?.map((t) => t.type))].map((t) => (
+            {types.map((t) => (
               <option key={t}>{t}</option>
             ))}
           </select>
@@ -227,7 +257,10 @@ function VanillaPicker({ kind, onOpen, onDraft, close }: Props & { close: () => 
         )}
         <p className="text-xs leading-relaxed text-zinc-400">
           {existing && !onDraft
-            ? "项目中已有该内容，将打开现有文件。"
+            ? "将打开已有文件 " + existing + "，保留当前修改。"
+            : definition
+              ? "仅加入所选文件，保留原版路径和标识符。" +
+                (mode === "code" ? "此格式请使用 JSON 编辑。" : "可在项目中撤销。")
             : onDraft
               ? mode === "code"
                 ? "此配方包含特殊材料或当前表单不支持的配方结构，请从合成配方页的原版模板包加入并用 JSON 编辑。"

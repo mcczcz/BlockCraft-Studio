@@ -9,6 +9,7 @@ import { AddName, without } from "./DefinitionControls.js";
 import { EntityFields } from "./EntityFields.js";
 import { EntityAppearance } from "./EntityModelEditor.js";
 import { Panel } from "./Panel.js";
+import { DefinitionTemplates } from "./VanillaPicker.js";
 import { type Row, isRow, obj, str } from "./blockLoot.js";
 import { type EntityKind, entityFiles, entityInfo, newCondition, newEntityFile } from "./entity.js";
 
@@ -38,7 +39,7 @@ export function CreateEntity({ kind, target, onClose, onCreated }: {
   kind: EntityKind;
   target?: string;
   onClose: () => void;
-  onCreated: (path: string) => void;
+  onCreated: (path: string, mode?: "gui" | "code") => void;
 }) {
   const snapshot = useProjectStore((s) => s.snapshot);
   const namespace = useProjectStore((s) => s.namespace);
@@ -61,6 +62,7 @@ export function CreateEntity({ kind, target, onClose, onCreated }: {
         : files.some((entry) => entry.path.toLowerCase() === path) ? "文件已存在，请更换文件名。" : "";
   return (
     <Panel layout="picker" title={entity ? "新建实体" : "新建实体生成规则"} onClose={onClose}>
+      {!target && <div className="px-5 pt-4"><DefinitionTemplates kind={kind} onOpen={onCreated} /></div>}
       <form className="space-y-4 p-5" onSubmit={(e) => {
         e.preventDefault();
         if (error) return;

@@ -1,6 +1,7 @@
 import { TARGET_BEDROCK_VERSION, VirtualFileSystem, type VfsSnapshot } from "@mc-studio/bedrock";
 import { useEffect, useState, useMemo } from "react";
 import { type RecipeKind, defaultStation, recipeStationTags } from "@mc-studio/bedrock";
+import type { LibraryId } from "./components/resourceImpact.js";
 
 interface Catalog {
   names: Record<string, [string, string]>;
@@ -14,14 +15,27 @@ export interface VanillaDocument {
   format_version: string;
   [key: string]: unknown;
 }
-export type PackKind = "items" | "recipes" | "textures";
+const definitionKinds = [
+  "biomes", "blocks", "entities", "loot_tables", "voxel_shapes", "spawn_rules", "trading",
+  "animation_controllers", "animations", "atmospherics", "attachables", "legacy_biomes",
+  "block_sounds", "color_grading", "client_entities", "fogs", "lighting", "geometries",
+  "particles", "render_controllers", "sound_events", "music", "sound_definitions",
+  "language_lists", "texture_sets", "flipbooks", "texture_atlases", "texture_list",
+  "ui_documents", "ui_definitions", "water_settings",
+] as const satisfies readonly LibraryId[];
+type DefinitionKind = (typeof definitionKinds)[number];
+export function hasVanillaDefinitions(kind: LibraryId): kind is DefinitionKind {
+  return definitionKinds.some((id) => id === kind);
+}
+export type PackKind = "items" | "recipes" | "textures" | DefinitionKind;
 export type Template = {
   path: string;
   id: string;
   name: string;
   texture: string;
   type: string;
-  doc?: VanillaDocument;
+  keywords?: string;
+  doc?: Record<string, unknown> | unknown[];
 };
 const root = "/vanilla/" + TARGET_BEDROCK_VERSION + "/";
 async function read<T>(name: string): Promise<T> {
@@ -67,10 +81,11 @@ export function useVanillaStationTags(kind: RecipeKind) {
 }
 
 let cache: Promise<VanillaAssets> | undefined;
-export function useVanilla() {
+export function useVanilla(enabled = true) {
   const [assets, setAssets] = useState<VanillaAssets>();
   const [error, setError] = useState(false);
   useEffect(() => {
+    if (!enabled) return;
     let current = true;
     cache ??= Promise.all([
       read<Catalog>("catalog"),
@@ -88,7 +103,7 @@ export function useVanilla() {
     return () => {
       current = false;
     };
-  }, []);
+  }, [enabled]);
   return { assets, error };
 }
 
@@ -103,7 +118,12 @@ export function textureFor(assets: VanillaAssets, snapshot: VfsSnapshot, key: st
   const entry = snapshot.files[texturePath(key)];
   return entry?.kind === "binary" ? entry.base64 : assets.textures[key];
 }
-export async function templates(kind: PackKind, assets: VanillaAssets): Promise<Template[]> {
+export async function templates(kind: PackKind, assets?: VanillaAssets): Promise<Template[]> {
+  if (hasVanillaDefinitions(kind)) {
+    const rows = await read<Omit<Template, "texture">[]>("definitions/" + kind);
+    return rows.map((row) => ({ ...row, texture: "" }));
+  }
+  if (!assets) throw new Error("无法读取原版贴图。");
   if (kind === "textures") {
     const labels = new Map<string, string>();
     for (const [name, key] of Object.values(assets.names))
@@ -158,23 +178,24 @@ export async function templates(kind: PackKind, assets: VanillaAssets): Promise<
 export function addTemplate(
   snapshot: VfsSnapshot,
   template: Template,
-  assets: VanillaAssets,
+  assets: VanillaAssets | undefined,
   namespace: string,
 ) {
   const vfs = VirtualFileSystem.fromSnapshot(snapshot);
   const { path, doc, id, texture } = template;
   if (vfs.has(path)) throw new Error("项目已有同名文件 " + path + "，请先检查该文件。");
+  if (doc && (Array.isArray(doc) || !doc["minecraft:item"])) {
+    vfs.writeJson(path, doc);
+    return vfs.toSnapshot();
+  }
+  if (!assets) throw new Error("无法读取原版贴图。");
   function addImage(key: string) {
     const file = texturePath(key);
-    const png = assets.textures[key];
+    const png = assets?.textures[key];
     if (png && !vfs.has(file)) vfs.writeBase64(file, png);
   }
   if (!doc) {
     addImage(texture);
-    return vfs.toSnapshot();
-  }
-  if (!doc["minecraft:item"]) {
-    vfs.writeJson(path, doc);
     return vfs.toSnapshot();
   }
   const copy = structuredClone(doc);

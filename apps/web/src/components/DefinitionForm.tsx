@@ -4,6 +4,7 @@ import { Check } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { useProjectStore } from "../store/projectStore.js";
 import { Panel } from "./Panel.js";
+import { DefinitionTemplates } from "./VanillaPicker.js";
 import { newTier, tradeTemplates } from "./trade.js";
 import {
   type DefinitionKind,
@@ -73,7 +74,7 @@ export function CreateDefinition({
   kind: DefinitionKind | "trading";
   bind?: { path: string; doc: Row };
   onClose: () => void;
-  onCreated: (path: string) => void;
+  onCreated: (path: string, mode?: "gui" | "code") => void;
 }) {
   const snapshot = useProjectStore((s) => s.snapshot);
   const namespace = useProjectStore((s) => s.namespace);
@@ -133,7 +134,10 @@ export function CreateDefinition({
           create();
         }}
       >
-        <h3 className="font-medium">选择模板</h3>
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="font-medium">选择模板</h3>
+          {!bind && <DefinitionTemplates kind={kind} onOpen={onCreated} />}
+        </div>
         <div className="grid gap-2 sm:grid-cols-3">
           {templates.map((tpl, index) => (
             <button

@@ -16,6 +16,7 @@ import { tradeInfo } from "./trade.js";
 import { LibraryHeader, ResourceCard, ResourceEditorHeader } from "./ResourceLibrary.js";
 import { blockInfo, editable, isRow, readJson, rows, str, translation, type Row } from "./blockLoot.js";
 import { PackCreate } from "./PackCreate.js";
+import { DefinitionTemplates } from "./VanillaPicker.js";
 import { PackGuiEditor } from "./PackGuiEditor.js";
 import { isPackKind } from "./packFields.js";
 import { arrayFiles, lineFiles, packDocs, packInfo, parseDocument } from "./packDefinitions.js";
@@ -103,9 +104,10 @@ export function DefinitionWorkspace({
   if (!path || section === "list" || section === "create") {
     const createProps = {
       onClose: () => navigate(id),
-      onCreated: (file: string) => {
+      onCreated: (file: string, mode: "gui" | "code" = "gui") => {
         setSearch("");
-        open(file);
+        if (mode === "code") navigate(id, "code");
+        else open(file);
       },
     };
     const entries = paths
@@ -121,7 +123,9 @@ export function DefinitionWorkspace({
             setQuery={setSearch}
             navigate={navigate}
             placeholder={trading ? "搜索路径、支付或获得物品 ID" : id === "loot_tables" ? "搜索文件名或掉落物 ID" : undefined}
-          />
+          >
+            <DefinitionTemplates kind={id} onOpen={createProps.onCreated} />
+          </LibraryHeader>
           {!entries.length && (
             <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-ink/10 py-20 text-zinc-400">
               <Icon size={36} />
