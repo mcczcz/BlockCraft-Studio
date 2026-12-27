@@ -4,6 +4,7 @@ import { useProjectStore } from "../store/projectStore.js";
 import { textureFor, useVanilla } from "../vanilla.js";
 import { JsonField } from "./ComponentOptions.js";
 import { Field, NumberField } from "./DefinitionForm.js";
+import { ItemSelector } from "./ItemSelector.js";
 import { Rules } from "./LootRules.js";
 import { TradeFilters } from "./TradeFilters.js";
 import { isRow, rows, str, type Row } from "./blockLoot.js";
@@ -94,18 +95,15 @@ function Quantity({ value, change }: { value: unknown; change: (next: unknown) =
 function ItemFields({ item, change }: { item: Row; change: (next: Row) => void }) {
   return (
     <div className="@container min-w-0 space-y-3">
-      <Field label="物品 ID">
-        <input className="control w-full" list="trade-items" spellCheck={false} autoCapitalize="off"
-          placeholder="minecraft:emerald" value={str(item.item)}
-          onChange={(e) => change({ ...item, item: e.target.value })} />
-      </Field>
+      <ItemSelector label="物品" list="trade-items" value={str(item.item)}
+        change={(id) => change({ ...item, item: id })} />
       {!str(item.item).trim() && <p className="text-xs text-amber-300">请选择或填写物品 ID。</p>}
       <Quantity value={item.quantity} change={(quantity) => change({ ...item, quantity })} />
       <NumberField label="价格波动系数" value={Number(item.price_multiplier ?? 0.05)} step="any"
         onChange={(price_multiplier) => change({ ...item, price_multiplier })} />
       <details className="space-y-2">
         <summary className="cursor-pointer text-xs text-zinc-400">
-          函数与过滤条件{(rows(item.functions) && item.functions.length) || item.filters ? " · 已设置" : ""}
+          物品效果与过滤条件{(rows(item.functions) && item.functions.length) || item.filters ? " · 已设置" : ""}
         </summary>
         <Rules field="functions" row={item} change={change} trade />
         <TradeFilters value={item.filters} change={(filters) => change({ ...item, filters })} />

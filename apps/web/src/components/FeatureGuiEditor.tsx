@@ -285,7 +285,7 @@ export function FeatureGuiEditor({
       }
   }
   return (
-    <div className="page grid items-start gap-5 lg:grid-cols-[minmax(17rem,1fr)_minmax(0,2fr)]">
+    <div className="page editor-grid">
       <Suggestions id="feature-ids" values={features.map((f) => f.identifier)} />
       <Suggestions id="structure-ids" values={structureIds(snapshot)} />
       <Suggestions
@@ -294,7 +294,7 @@ export function FeatureGuiEditor({
           .filter((n) => n.kind === "block" && n.path)
           .map((n) => n.id)}
       />
-      <div className="min-w-0 space-y-4">
+      <div className="editor-aux min-w-0 space-y-3">
         <section className="surface space-y-3">
           <h2 className="font-semibold">{rule ? "地物生成规则" : template?.[0] || "地物"}</h2>
           <code className="block break-all text-sm text-emerald-300">{identifier}</code>

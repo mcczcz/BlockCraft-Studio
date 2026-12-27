@@ -509,6 +509,9 @@ function Node({
   );
   return (
     <section
+      data-outline={path.length === 1 ? spec.label : undefined}
+      data-field={path.length > 1 ? spec.label : undefined}
+      data-keywords={name}
       className={
         path.length <= 2
           ? "min-w-0 rounded-xl border border-ink/10 bg-zinc-900/60 p-3"
@@ -519,7 +522,7 @@ function Node({
         {container ? (
           <button
             type="button"
-            aria-expanded={open}
+            data-expand aria-expanded={open}
             className="flex min-w-0 flex-1 flex-wrap items-center gap-2 py-2 text-left"
             onClick={() => setOpen(!open)}
           >

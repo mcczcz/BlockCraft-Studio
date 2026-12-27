@@ -296,7 +296,7 @@ export function EntityBehavior({ body, update }: { body: Row; update: (patch: Ro
             {Object.entries(entries).map(([id, raw]) => {
               const change = (next: Row) => set({ ...entries, [id]: next });
               return (
-                <div key={id} className="space-y-2 border-t border-ink/10 pt-2">
+                <div key={id} data-outline={id} data-keywords={label} className="space-y-2 border-t border-ink/10 pt-2">
                   <div className="flex items-center justify-between gap-2">
                     <code className="break-all text-sm">{id}</code>
                     <button

@@ -7,6 +7,7 @@ import {
   listRegisteredItems,
   type ComponentFieldSpec,
 } from "@mc-studio/bedrock";
+import { ItemSelector } from "./ItemSelector.js";
 import { useProjectStore } from "../store/projectStore.js";
 
 const examples = {
@@ -138,6 +139,8 @@ const initial: Record<string, unknown> = {
   plant_at: "minecraft:farmland",
 };
 function idInput(value: unknown, set: (s: string) => void, kind: string, label: string) {
+  if (kind === "item")
+    return <ItemSelector label={label} list="ids-item" value={String(value ?? "")} change={set} />;
   return (
     <input
       aria-label={label}

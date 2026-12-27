@@ -1,13 +1,15 @@
-import { ArrowUpRight, Plus, Trash2 } from "lucide-react";
+import { ArrowUpRight, Plus } from "lucide-react";
 import { useState } from "react";
 import { useProjectStore } from "../store/projectStore.js";
 import type { Navigate } from "../workspace.js";
 import { BlockTexture } from "./BlockTexture.js";
 import { BlockVariants } from "./BlockVariants.js";
+import { ComponentCard, digest } from "./ComponentCard.js";
 import { ComponentOptions, JsonField } from "./ComponentOptions.js";
-import { blockCatalog } from "./blockCatalog.js";
 import { CreateDefinition, Field, NumberField } from "./DefinitionForm.js";
+import { LootSummary } from "./LootSummary.js";
 import { Panel } from "./Panel.js";
+import { blockCatalog } from "./blockCatalog.js";
 import {
   type Row,
   blockInfo,
@@ -18,6 +20,7 @@ import {
   translation,
   withComponents,
 } from "./blockLoot.js";
+import { fieldLabels } from "./lootModel.js";
 
 const categories: Record<string, string> = {
   construction: "建筑",
@@ -70,6 +73,14 @@ const dedicated = new Set([
   "minecraft:loot",
   "minecraft:display_name",
 ]);
+// 折叠标题里的取值摘要用中文键名，避免直接暴露 seconds_to_destroy 这类原始字段名。
+const valueLabels: Record<string, string> = {
+  ...fieldLabels,
+  catch_chance_modifier: "着火概率系数",
+  destroy_chance_modifier: "烧毁概率系数",
+};
+for (const spec of Object.values(catalog))
+  if (spec.field) valueLabels[spec.field] = spec.unit ?? spec.field;
 
 function ComponentField({
   id,
@@ -272,8 +283,8 @@ export function BlockGuiEditor({
     save(withComponents(doc, { [id]: value }));
   }
   return (
-    <div className="page grid items-start gap-4 lg:grid-cols-[minmax(17rem,1fr)_minmax(0,2fr)] lg:gap-6">
-      <div className="min-w-0 space-y-4">
+    <div className="page editor-grid">
+      <div className="editor-aux min-w-0 space-y-3">
         <section className="surface space-y-4">
           <h2 className="font-semibold">基本信息</h2>
           <div className="space-y-1 text-xs text-zinc-400">
@@ -363,17 +374,20 @@ export function BlockGuiEditor({
             </select>
           </Field>
           {linked ? (
-            <button
-              type="button"
-              className="action text-emerald-300"
-              onClick={() => {
-                selectFile("BP/" + loot);
-                navigate("loot_tables", "edit");
-              }}
-            >
-              编辑战利品表
-              <ArrowUpRight size={15} />
-            </button>
+            <>
+              <LootSummary path={"BP/" + loot} />
+              <button
+                type="button"
+                className="action text-emerald-300"
+                onClick={() => {
+                  selectFile("BP/" + loot);
+                  navigate("loot_tables", "edit");
+                }}
+              >
+                编辑战利品表
+                <ArrowUpRight size={15} />
+              </button>
+            </>
           ) : loot ? (
             <p className="text-xs text-amber-300">项目内找不到此表，请核对路径或外部依赖。</p>
           ) : (
@@ -420,34 +434,25 @@ export function BlockGuiEditor({
           {!names.length && (
             <p className="py-4 text-sm text-zinc-400">添加组件来设置挖掘、发光或碰撞属性。</p>
           )}
-          {names.map((id) => (
-            <div key={id} className="space-y-3 border-t border-ink/8 py-4">
-              <div className="flex items-center gap-2">
-                <div className="min-w-0 flex-1">
-                  <h3 className="break-all font-medium">{catalog[id]?.label ?? id}</h3>
-                  {catalog[id] && (
-                    <code className="block break-all text-xs text-zinc-400">{id}</code>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  className="action danger"
-                  aria-label={"移除" + (catalog[id]?.label ?? id)}
-                  onClick={() => {
-                    if (window.confirm("移除组件 " + id + "？")) setComponent(id, undefined);
-                  }}
-                >
-                  <Trash2 size={16} />
-                </button>
-              </div>
-              <ComponentField
+          <div className="space-y-2">
+            {names.map((id) => (
+              <ComponentCard
+                key={id}
                 id={id}
-                value={components[id]}
-                change={(v) => setComponent(id, v)}
-                code={() => navigate("blocks", "code")}
-              />
-            </div>
-          ))}
+                label={catalog[id]?.label ?? id}
+                summary={digest(components[id], valueLabels)}
+                removeLabel={"移除" + (catalog[id]?.label ?? id)}
+                remove={() => setComponent(id, undefined)}
+              >
+                <ComponentField
+                  id={id}
+                  value={components[id]}
+                  change={(v) => setComponent(id, v)}
+                  code={() => navigate("blocks", "code")}
+                />
+              </ComponentCard>
+            ))}
+          </div>
         </section>
       </div>
       {panel === "loot" && (

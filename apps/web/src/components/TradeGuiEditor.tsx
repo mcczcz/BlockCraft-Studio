@@ -21,8 +21,9 @@ function TradeList({ trades, change }: { trades: Trade[]; change: (next: Trade[]
       {trades.map((trade, index) => {
         const patch = (fields: Partial<Trade>) => change(replace(trades, index, { ...trade, ...fields }));
         return (
-          <details key={index} open={index === 0}
-            className="group/trade @container rounded-xl border border-ink/10 bg-zinc-950/40">
+          <details key={index} open={index === 0} data-outline={`交易 ${index + 1}`}
+            data-keywords={[...trade.wants, ...trade.gives].map((slot) => slot.item).join(" ")}
+            className="group/trade @container border-b border-ink/10">
             <summary className="flex cursor-pointer list-none items-center gap-2 rounded-xl p-3 text-sm hover:bg-ink/4">
               <span className="grid min-w-0 flex-1 grid-cols-[1fr_auto_1fr] items-center gap-2">
                 <TradePreview slots={trade.wants} />
@@ -180,8 +181,8 @@ export function TradeGuiEditor({ doc, save }: { doc: Row; save: (doc: Row) => vo
     setSelected(Math.max(0, index - 1));
   }
   return (
-    <div className="page grid items-start gap-4 lg:grid-cols-[16rem_minmax(0,1fr)] lg:gap-6">
-      <aside className="surface space-y-4 lg:sticky lg:top-5">
+    <div className="page editor-grid">
+      <aside className="editor-aux surface space-y-3">
         <div className="flex items-center gap-2">
           <Layers3 size={18} className="text-emerald-300" />
           <h2 className="font-semibold">交易等级</h2>
@@ -192,7 +193,7 @@ export function TradeGuiEditor({ doc, save }: { doc: Row; save: (doc: Row) => vo
             const experience = Number(tier.total_exp_required ?? 0);
             const reversed = i > 0 && experience < Number(tiers[i - 1]?.total_exp_required ?? 0);
             return (
-              <button key={i} type="button" aria-pressed={i === index} onClick={() => setSelected(i)}
+              <button key={i} type="button" data-outline={`等级 ${i + 1}`} data-detail={`${tierTrades(tier).length} 笔`} data-activate aria-pressed={i === index} onClick={() => setSelected(i)}
                 className="action justify-between py-2 text-left">
                 <span>等级 {i + 1}
                   <span className={"block text-xs " + (reversed ? "text-amber-300" : "text-zinc-400")}>

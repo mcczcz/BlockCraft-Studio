@@ -94,7 +94,7 @@ export function ItemPreview({ item }: { item: RegisteredItemSummary }) {
           <button
             type="button"
             className="flex w-full items-center gap-1.5 whitespace-nowrap text-sm font-semibold"
-            aria-expanded={expanded}
+            data-expand aria-expanded={expanded}
             onClick={() => setExpanded(!expanded)}
           >
             <ChevronDown size={16} className={expanded ? "text-emerald-300" : "-rotate-90 text-zinc-400"} />

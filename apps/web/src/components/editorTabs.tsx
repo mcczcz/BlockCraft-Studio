@@ -7,6 +7,8 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { EditorOutline } from "./EditorOutline.js";
+import "./editorLayout.css";
 import type { OnMount } from "@monaco-editor/react";
 import { useProjectStore } from "../store/projectStore.js";
 import { modules, type Navigate, type Section, type WorkspaceId } from "../workspace.js";
@@ -25,7 +27,7 @@ export const EditorSession = createContext<{
   remap: (map: MapPath) => void;
 } | null>(null);
 
-export function EditorScroll({ path, children }: { path: string; children: ReactNode }) {
+export function EditorScroll({ path, children, outline = true }: { path: string; children: ReactNode; outline?: boolean }) {
   const root = useRef<HTMLDivElement>(null);
   const session = useContext(EditorSession);
   useLayoutEffect(() => {
@@ -48,8 +50,13 @@ export function EditorScroll({ path, children }: { path: string; children: React
     };
   }, [path, session]);
   return (
-    <div ref={root} className="h-full overflow-y-auto">
-      {children}
+    <div className="editor-host">
+      <div className="editor-layout">
+        {outline && <EditorOutline key={path} target={root} />}
+        <div ref={root} className="editor-canvas h-full overflow-y-auto">
+          {children}
+        </div>
+      </div>
     </div>
   );
 }

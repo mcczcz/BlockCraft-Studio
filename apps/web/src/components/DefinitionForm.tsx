@@ -1,11 +1,10 @@
-import { AnalysisNotice } from "./AnalysisNotice.js";
 import { SHORT_NAME_REGEX, VirtualFileSystem } from "@mc-studio/bedrock";
 import { Check } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { useProjectStore } from "../store/projectStore.js";
+import { AnalysisNotice } from "./AnalysisNotice.js";
 import { Panel } from "./Panel.js";
 import { DefinitionTemplates } from "./VanillaPicker.js";
-import { newTier, tradeTemplates } from "./trade.js";
 import {
   type DefinitionKind,
   type Row,
@@ -17,16 +16,26 @@ import {
   translation,
   withComponents,
 } from "./blockLoot.js";
+import { newTier, tradeTemplates } from "./trade.js";
 
-export function Field({ label, children }: { label: string; children: ReactNode }) {
+export function Field({
+  label,
+  hint,
+  children,
+}: { label: string; hint?: string; children: ReactNode }) {
   return (
-    <label className="grid min-w-0 gap-1.5 text-sm text-zinc-300">
-      {label}
-      {children}
+    <label className="prop-field block min-w-0 text-sm text-zinc-300" data-field={label}>
+      <span className="prop-line grid min-w-0 gap-1.5">
+        <span>{label}</span>
+        {children}
+        {hint && <span className="prop-hint text-xs leading-relaxed text-zinc-400">{hint}</span>}
+      </span>
     </label>
   );
 }
 
+// 受控输入：键入合法数值时立即写回，不再需要失焦。编辑过程中保留用户输入的原文，
+// 只有失焦时才把不合法的内容恢复为当前值，避免打字被打断。
 export function NumberField({
   label,
   value,
@@ -34,6 +43,7 @@ export function NumberField({
   min = 0,
   max,
   step = 1,
+  hint,
 }: {
   label: string;
   value: number;
@@ -41,20 +51,33 @@ export function NumberField({
   min?: number;
   max?: number;
   step?: number | "any";
+  hint?: string;
 }) {
+  const [text, setText] = useState(() => String(value));
+  const [focused, setFocused] = useState(false);
+  useEffect(() => {
+    if (!focused) setText(String(value));
+  }, [value, focused]);
   return (
-    <Field label={label}>
+    <Field label={label} hint={hint}>
       <input
         className="control w-full"
         type="number"
         min={min}
         max={max}
         step={step}
-        key={value}
-        defaultValue={value}
+        value={text}
+        onChange={(e) => {
+          const input = e.currentTarget;
+          setText(input.value);
+          if (input.value.trim() && input.validity.valid && input.valueAsNumber !== value)
+            onChange(input.valueAsNumber);
+        }}
+        onFocus={() => setFocused(true)}
         onBlur={(e) => {
           const input = e.currentTarget;
-          if (!input.value || !input.validity.valid) input.value = String(value);
+          setFocused(false);
+          if (!input.value.trim() || !input.validity.valid) setText(String(value));
           else if (input.valueAsNumber !== value) onChange(input.valueAsNumber);
         }}
         onKeyDown={(e) => {
@@ -171,7 +194,9 @@ export function CreateDefinition({
             required
             autoCapitalize="off"
             spellCheck={false}
-            placeholder={block ? "ruby_block" : trading ? "economy_trades/baker" : "blocks/ruby_block"}
+            placeholder={
+              block ? "ruby_block" : trading ? "economy_trades/baker" : "blocks/ruby_block"
+            }
             value={input}
             onChange={(e) => setInput(e.target.value)}
           />
@@ -213,7 +238,11 @@ export function CreateDefinition({
             取消
           </button>
           {block && !ready && <AnalysisNotice />}
-          <button type="submit" className="action primary" disabled={!valid || !!duplicate || (block && !ready)}>
+          <button
+            type="submit"
+            className="action primary"
+            disabled={!valid || !!duplicate || (block && !ready)}
+          >
             {bind ? "创建并绑定" : "创建并编辑"}
           </button>
         </div>

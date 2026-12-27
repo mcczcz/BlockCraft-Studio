@@ -2,9 +2,9 @@ import { ArrowUp, Plus, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { JsonField } from "./ComponentOptions.js";
 import { Field, NumberField } from "./DefinitionForm.js";
-import { type Row, isRow, str } from "./blockLoot.js";
-import { featureBody, oreRule, templates, type Template } from "./feature.js";
 import { FeatureOptions, RemoveOption } from "./FeatureOptions.js";
+import { type Row, isRow, str } from "./blockLoot.js";
+import { type Template, featureBody, oreRule, templates } from "./feature.js";
 import { catalog } from "./featureCatalog.js";
 
 export function TextInput({
@@ -704,11 +704,19 @@ export function FeatureFields({
         constraints && ["grounded", "unburied"].includes(name) ? null : (
           <div key={name} className="min-w-0 space-y-1">
             {catalog[type]?.[name] && (
-              <div className="flex items-center justify-between gap-2 border-t border-ink/8 pt-2">
-                <code className="break-all text-xs text-zinc-400" title={catalog[type][name].note}>
-                  {name}
-                </code>
-                <RemoveOption type={type} name={name} value={value} change={change} />
+              <div className="border-t border-ink/8 pt-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="min-w-0 text-sm font-medium">
+                    {catalog[type][name].label}
+                    <code className="ml-2 break-all text-xs font-normal text-zinc-400">{name}</code>
+                  </span>
+                  <RemoveOption type={type} name={name} value={value} change={change} />
+                </div>
+                {catalog[type][name].note && (
+                  <p className="mt-1 text-xs leading-relaxed text-zinc-400">
+                    {catalog[type][name].note}
+                  </p>
+                )}
               </div>
             )}
             <Parameter

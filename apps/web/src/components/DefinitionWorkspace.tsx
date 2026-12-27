@@ -314,7 +314,7 @@ export function DefinitionWorkspace({
             </button>
           </div>
         ) : (
-          <EditorScroll path={path}>
+          <EditorScroll path={path} outline={!pack || !lineFiles.has(id)}>
             {pack ? (
               <PackGuiEditor kind={id} path={path} doc={doc} />
             ) : feature ? (

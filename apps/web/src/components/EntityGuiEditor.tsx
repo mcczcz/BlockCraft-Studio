@@ -163,8 +163,8 @@ export function EntityGuiEditor({ kind, doc, path, save, navigate }: {
     navigate(other, "edit");
   }
   return (
-    <div className="page grid items-start gap-5 lg:grid-cols-[minmax(17rem,1fr)_minmax(0,2fr)]">
-      <div className="min-w-0 space-y-4">
+    <div className="page editor-grid">
+      <div className="editor-aux min-w-0 space-y-3">
         <section className="surface space-y-4">
           <h2 className="font-semibold">基本信息</h2>
           <p className="text-xs text-zinc-400">格式版本 {str(doc.format_version) || "未指定"}</p>
@@ -172,7 +172,7 @@ export function EntityGuiEditor({ kind, doc, path, save, navigate }: {
             <>
               <code className="block break-all text-sm text-emerald-300">{identifier}</code>
               {Object.entries({ is_spawnable: "提供刷怪蛋", is_summonable: "允许 /summon 召唤", is_experimental: "实验性实体" }).map(([key, label]) => (
-                <label key={key} className="flex items-center gap-2 text-sm text-zinc-300">
+                <label key={key} data-field={label} data-keywords={key} className="flex items-center gap-2 text-sm text-zinc-300">
                   <input type="checkbox" className="accent-emerald-500" checked={description[key] === true}
                     onChange={(e) => change({ [key]: e.target.checked })} />{label}
                 </label>
@@ -200,12 +200,20 @@ export function EntityGuiEditor({ kind, doc, path, save, navigate }: {
           <section className="surface min-w-0 space-y-4">
             <h2 className="font-semibold">实体组件</h2>
             {Object.keys(groups).length > 0 && (
-              <Field label="编辑范围">
-                <select className="control" value={current} onChange={(e) => setGroup(e.target.value)}>
-                  <option value="">基础组件</option>
-                  {Object.keys(groups).map((id) => <option key={id} value={id} disabled={!isRow(groups[id])}>组件组 · {id}</option>)}
-                </select>
-              </Field>
+              <div className="space-y-1">
+                <p className="text-xs text-zinc-400">基础组件始终生效，组件组可通过事件启用。</p>
+                <div className="flex flex-wrap gap-1" role="group" aria-label="编辑范围">
+                  {["", ...Object.keys(groups)].map((id) => (
+                    <button key={id} type="button" className="action max-w-full text-[13px]"
+                      data-outline={id ? `组件组 · ${id}` : "基础组件"} data-activate
+                      data-keywords={Object.keys(id ? obj(groups[id]) : components).join(" ")}
+                      aria-pressed={id === current} disabled={!!id && !isRow(groups[id])}
+                      onClick={() => setGroup(id)}>
+                      <span className="truncate">{id || "基础组件"}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
             )}
             <AddName
               label="添加组件组"

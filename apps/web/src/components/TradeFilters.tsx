@@ -30,6 +30,13 @@ function FilterNode({ filter, change, remove }: {
   const operator = str(filter.operator) || "=";
   const value = filter.value;
   const setValue = (value: unknown) => change({ ...filter, value });
+  const removeCurrent = () => {
+    if (!group) return remove();
+    const next = { ...filter };
+    delete next[group];
+    if (Object.keys(next).length) change(next);
+    else remove();
+  };
   const add = (entry: Row) => {
     if (group && rows(children)) change({ ...filter, [group]: [...children, entry] });
     else change({ all_of: [filter, entry] });
@@ -62,12 +69,12 @@ function FilterNode({ filter, change, remove }: {
           </select>
         )}
         <button className="action danger px-2" type="button" aria-label={group ? "删除条件组" : "删除过滤条件"}
-          onClick={remove}><Trash2 size={15} /></button>
+          onClick={removeCurrent}><Trash2 size={15} /></button>
       </div>
       {group && rows(children) ? children.map((child, index) => (
         <FilterNode key={index} filter={child}
           change={(next) => change({ ...filter, [group]: children.map((item, i) => i === index ? next : item) })}
-          remove={() => children.length === 1 ? remove()
+          remove={() => children.length === 1 ? removeCurrent()
             : change({ ...filter, [group]: children.filter((_, i) => i !== index) })} />
       )) : !Object.hasOwn(tests, test) ? (
         <ParameterFields label="自定义条件" value={filter} change={(next) => { if (isRow(next)) change(next); }} />

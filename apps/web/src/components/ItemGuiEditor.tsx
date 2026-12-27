@@ -13,6 +13,7 @@ import {
 } from "@mc-studio/bedrock";
 import { Check, ChevronDown, Code2, Grid3X3, Info, Plus, Search, Trash2 } from "lucide-react";
 import { useState } from "react";
+import { digest } from "./ComponentCard.js";
 import { EditorScroll } from "./editorTabs.js";
 import { useProjectStore } from "../store/projectStore.js";
 
@@ -311,8 +312,8 @@ export function ItemGuiEditor({
 
   return (
     <EditorScroll path={filePath}>
-      <div className="page grid items-start gap-4 lg:grid-cols-[minmax(17rem,1fr)_minmax(0,2fr)] lg:gap-6">
-        <div className="min-w-0 space-y-3">
+      <div className="page editor-grid">
+        <div className="editor-aux min-w-0 space-y-3">
           {item && <ItemPreview item={item} />}
           <section className="surface space-y-3">
             <div className="flex items-center justify-between gap-2">
@@ -352,7 +353,7 @@ export function ItemGuiEditor({
             )}
             <div className="grid min-w-0 grid-cols-1 gap-2.5 md:grid-cols-3 lg:grid-cols-1">
               <div className="grid gap-1">
-                <label className="text-[13px] font-medium text-zinc-300" htmlFor="meta-zh">
+                <label className="text-[13px] font-medium text-zinc-300" data-field="中文显示名" htmlFor="meta-zh">
                   中文显示名
                 </label>
                 <input
@@ -366,7 +367,7 @@ export function ItemGuiEditor({
               </div>
 
               <div className="grid gap-1">
-                <label className="text-[13px] font-medium text-zinc-300" htmlFor="meta-en">
+                <label className="text-[13px] font-medium text-zinc-300" data-field="英文显示名" htmlFor="meta-en">
                   英文显示名
                 </label>
                 <input
@@ -380,7 +381,7 @@ export function ItemGuiEditor({
               </div>
 
               <div className="grid gap-1">
-                <label className="text-[13px] font-medium text-zinc-300" htmlFor="meta-cat">
+                <label className="text-[13px] font-medium text-zinc-300" data-field="创造栏分类" htmlFor="meta-cat">
                   创造栏分类
                 </label>
                 <select
@@ -455,7 +456,8 @@ export function ItemGuiEditor({
           <div className="divide-y divide-ink/8 border-t border-ink/8">
             {visibleIds.map((componentId) => {
               const spec = getItemComponentSpec(componentId);
-              const isCollapsed = collapsed[componentId] ?? !COMMON_COMPONENTS.has(componentId);
+              const inline = spec?.fields.length === 1 && INLINE_CARD_TYPES.has(spec.fields[0]!.type);
+              const isCollapsed = collapsed[componentId] ?? (!inline && !COMMON_COMPONENTS.has(componentId));
               const toggle = () => setCollapsed((prev) => ({ ...prev, [componentId]: !isCollapsed }));
               const rawValue = doc.components[componentId];
               const pointer =
@@ -500,6 +502,7 @@ export function ItemGuiEditor({
                   <div
                     key={componentId}
                     data-component={componentId}
+                    data-outline={unknownTitle}
                     className="min-w-0 py-1"
                   >
                     <div
@@ -509,7 +512,7 @@ export function ItemGuiEditor({
                     >
                       <button
                         type="button"
-                        aria-expanded={!isCollapsed}
+                        data-expand aria-expanded={!isCollapsed}
                         onClick={toggle}
                         className="flex min-w-0 flex-1 items-center gap-2 text-left"
                       >
@@ -591,7 +594,7 @@ export function ItemGuiEditor({
                 );
 
               const singleField = spec.fields.length === 1 ? spec.fields[0] : undefined;
-              const isInlineCard = Boolean(singleField && INLINE_CARD_TYPES.has(singleField.type));
+              const isInlineCard = inline;
 
               let inlineControl;
               if (isInlineCard && singleField && !isCollapsed) {
@@ -645,12 +648,15 @@ export function ItemGuiEditor({
                 <div
                   key={componentId}
                   data-component={componentId}
+                  data-outline={spec.label}
+                  data-keywords={spec.fields.map((f) => `${f.label} ${f.key}`).join(" ")}
+                  data-detail={digest(rawValue).slice(0, 48)}
                   className="min-w-0 py-1"
                 >
                   <div className="flex flex-wrap items-center gap-2 px-1 py-1.5">
                     <button
                       type="button"
-                      aria-expanded={!isCollapsed}
+                      data-expand aria-expanded={!isCollapsed}
                       onClick={toggle}
                       className="flex min-w-0 flex-1 items-center gap-2 text-left"
                     >
@@ -732,7 +738,7 @@ export function ItemGuiEditor({
 
                             if (!SCALAR_TYPES.has(field.type)) {
                               return (
-                                <div key={field.key} className={`grid min-w-0 gap-1.5 ${spanClass}`}>
+                                <div key={field.key} data-field={field.label} data-keywords={field.key} className={`grid min-w-0 gap-1.5 ${spanClass}`}>
                                   <span className="text-[13px] font-medium text-zinc-300">
                                     {field.label}
                                   </span>
@@ -750,6 +756,8 @@ export function ItemGuiEditor({
                               return (
                                 <div
                                   key={field.key}
+                                  data-field={field.label}
+                                  data-keywords={field.key}
                                   className={`flex min-h-9 items-center justify-between gap-3 self-end rounded-lg border border-ink/8 bg-zinc-950/45 px-3 py-1 ${spanClass}`}
                                 >
                                   <label
@@ -768,7 +776,7 @@ export function ItemGuiEditor({
                             }
 
                             return (
-                              <div key={field.key} className={`grid min-w-0 gap-1.5 ${spanClass}`}>
+                              <div key={field.key} data-field={field.label} data-keywords={field.key} className={`grid min-w-0 gap-1.5 ${spanClass}`}>
                                 <label
                                   htmlFor={inputId}
                                   className="truncate text-[13px] font-medium text-zinc-300"
