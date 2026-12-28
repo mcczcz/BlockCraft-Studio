@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { JsonField } from "./ComponentOptions.js";
+import { MolangButton } from "./MolangEditor.js";
 import { FeatureOptions, RemoveOption } from "./FeatureOptions.js";
 import { NumberField } from "./DefinitionForm.js";
 import { Choice, ListFields, TextInput } from "./FeatureFields.js";
@@ -133,11 +134,16 @@ function Expression({
   if (typeof value !== "string" && typeof value !== "number")
     return <JsonField label={label} value={value} change={change} />;
   return (
-    <TextInput
-      label={label}
-      value={String(value)}
-      change={(text) => change(Number.isFinite(Number(text)) ? Number(text) : text)}
-    />
+    <div className="flex items-end gap-2">
+      <div className="min-w-0 flex-1">
+        <TextInput
+          label={label}
+          value={String(value)}
+          change={(text) => change(Number.isFinite(Number(text)) ? Number(text) : text)}
+        />
+      </div>
+      <MolangButton value={value} change={change} />
+    </div>
   );
 }
 

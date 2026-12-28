@@ -2,6 +2,8 @@ import { AddName, ValuesField, without } from "./DefinitionControls.js";
 import { Field, NumberField } from "./DefinitionForm.js";
 import { JsonField } from "./ComponentOptions.js";
 import { type Row, obj, str, isRow } from "./blockLoot.js";
+import { MolangButton } from "./MolangEditor.js";
+import { EventFlow } from "./EventFlow.js";
 
 const defaults: Record<string, Row> = {
   bool: { default: false },
@@ -13,7 +15,8 @@ function PropertyValue({
   property,
   value,
   change,
-}: { property: Row; value: unknown; change: (value: unknown) => void }) {
+  properties,
+}: { property: Row; value: unknown; change: (value: unknown) => void; properties?: Row }) {
   const type = str(property.type);
   const choices = Array.isArray(property.values) ? property.values : [];
   const expression = typeof value === "string" && (type !== "enum" || !choices.includes(value));
@@ -60,6 +63,8 @@ function PropertyValue({
           />
         )}
       </div>
+      {expression && <MolangButton value={value} properties={Object.keys(properties ?? {})}
+        change={change} />}
       <button
         type="button"
         className="action px-2 text-xs"
@@ -159,7 +164,7 @@ function Property({ property, change }: { property: Row; change: (next: Row) => 
   );
 }
 
-function EventFields({
+function EventActions({
   event,
   groups,
   properties,
@@ -226,6 +231,7 @@ function EventFields({
           {isRow(properties[id]) ? (
             <PropertyValue
               property={properties[id]}
+              properties={properties}
               value={v}
               change={(n) => setAssignments({ ...assignments, [id]: n })}
             />
@@ -258,18 +264,6 @@ function EventFields({
           ))}
         </select>
       )}
-      <details>
-        <summary className="cursor-pointer text-sm text-zinc-400">
-          完整响应（过滤、序列、随机等）
-        </summary>
-        <JsonField
-          label="事件响应"
-          value={event}
-          change={(v) => {
-            if (isRow(v)) change(v);
-          }}
-        />
-      </details>
     </>
   );
 }
@@ -290,9 +284,13 @@ export function EntityBehavior({ body, update }: { body: Row; update: (patch: Ro
         }
         return (
           <section key={key} className="surface min-w-0 space-y-3">
-            <h2 className="font-semibold">
-              实体{label} · {key}
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-semibold">实体{label} · {key}</h2>
+              {!prop && <EventFlow events={entries} change={set}
+                actions={(event, change) => (
+                  <EventActions event={event} groups={groups} properties={properties} change={change} />
+                )} />}
+            </div>
             {Object.entries(entries).map(([id, raw]) => {
               const change = (next: Row) => set({ ...entries, [id]: next });
               return (
@@ -313,12 +311,15 @@ export function EntityBehavior({ body, update }: { body: Row; update: (patch: Ro
                   {prop ? (
                     <Property property={obj(raw)} change={change} />
                   ) : (
-                    <EventFields
-                      event={obj(raw)}
-                      groups={groups}
-                      properties={properties}
-                      change={change}
-                    />
+                    <>
+                      <EventActions event={obj(raw)} groups={groups} properties={properties} change={change} />
+                      <details>
+                        <summary className="cursor-pointer text-sm text-zinc-400">完整响应 · JSON</summary>
+                        <JsonField label="事件响应" value={raw} change={(v) => {
+                          if (isRow(v)) change(v);
+                        }} />
+                      </details>
+                    </>
                   )}
                 </div>
               );

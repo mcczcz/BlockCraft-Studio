@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Field, NumberField } from "./DefinitionForm.js";
 import { AddName, RowActions, ValuesField, without } from "./DefinitionControls.js";
 import { JsonField } from "./ComponentOptions.js";
+import { MolangButton } from "./MolangEditor.js";
 import { obj, str, rows, isRow, type Row } from "./blockLoot.js";
 
 const traits: Record<string, string[]> = {
@@ -258,6 +259,7 @@ export function BlockVariants({
                     change={permutations}
                   />
                 </div>
+                <div className="flex items-end gap-2">
                 <Field label="Molang 条件">
                   <input
                     className="control font-mono"
@@ -265,6 +267,9 @@ export function BlockVariants({
                     onChange={(e) => update({ condition: e.target.value })}
                   />
                 </Field>
+                <MolangButton value={str(p.condition)} states={Object.keys(states)}
+                  change={(condition) => update({ condition })} />
+                </div>
                 {Object.entries(components).map(([id, v]) => (
                   <div key={id} className="space-y-2">
                     <div className="flex items-center justify-between">

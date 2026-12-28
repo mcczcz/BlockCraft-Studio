@@ -2,6 +2,7 @@ import { type Frame, type Vector, type Clip, eventKeys } from "./entityAnimation
 import { type Row, isRow, obj } from "./blockLoot.js";
 import { JsonField } from "./ComponentOptions.js";
 import { NumberField } from "./DefinitionForm.js";
+import { MolangButton } from "./MolangEditor.js";
 
 export function FrameOptions({
   frame,
@@ -15,9 +16,10 @@ export function FrameOptions({
       <div className="space-y-1">
         <span>{field === "pre" ? "到达前 · pre" : "当前及离开后 · post"}</span>
         {v.map((x, i) => (
-          <label className="flex items-center gap-2" key={i}>
+          <div className="flex items-center gap-2" key={i}>
             {"XYZ"[i]}
             <input
+              aria-label={field + " " + "XYZ"[i]}
               className="control w-full font-mono text-xs"
               spellCheck={false}
               value={x}
@@ -31,7 +33,12 @@ export function FrameOptions({
                 edit({ [field]: next }, field + i);
               }}
             />
-          </label>
+            <MolangButton value={x} change={(text) => {
+              const next = [...v] as Vector;
+              next[i] = text;
+              edit({ [field]: next }, field + i);
+            }} />
+          </div>
         ))}
       </div>
     );
@@ -191,12 +198,15 @@ export function AnimationDetails({
                   }}
                 />
                 {key === "timeline" && typeof v === "string" ? (
+                  <div className="flex gap-2">
                   <input
                     className="control w-full text-xs"
                     aria-label="时间线 Molang"
                     value={v}
                     onChange={(e) => replace(e.target.value, "script")}
                   />
+                  <MolangButton value={v} change={(text) => replace(text, "script")} />
+                  </div>
                 ) : isRow(v) && key !== "timeline" ? (
                   <>
                     {input("effect", "效果别名")}
@@ -240,14 +250,17 @@ export function AnimationDetails({
       <details className="space-y-2">
         <summary className="cursor-pointer">播放逻辑 · Molang</summary>
         {["anim_time_update", "blend_weight", "start_delay", "loop_delay"].map((key) => (
-          <label className="grid gap-1" key={key}>
+          <div className="flex items-end gap-2" key={key}>
+            <label className="grid min-w-0 flex-1 gap-1">
             {key}
             <input
               className="control w-full font-mono text-xs"
               value={String(settings[key] ?? "")}
               onChange={(e) => patch(key, e.target.value || undefined, key)}
             />
-          </label>
+            </label>
+            <MolangButton value={String(settings[key] ?? "")} change={(text) => patch(key, text, key)} />
+          </div>
         ))}
         <label className="flex gap-2">
           <input

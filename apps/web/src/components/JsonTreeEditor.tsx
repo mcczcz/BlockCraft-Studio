@@ -2,6 +2,7 @@ import { createContext, useContext, useId, useState, type ReactNode } from "reac
 import { Dices, Plus, Trash2 } from "lucide-react";
 import { type JSONPath } from "jsonc-parser";
 import { AudioPreview } from "./AudioPreview.js";
+import { MolangButton } from "./MolangEditor.js";
 import { isRow, obj, str, type Row } from "./blockLoot.js";
 import { field, type FieldSpec, type Suggestions } from "./packFields.js";
 import { RowActions } from "./DefinitionControls.js";
@@ -403,6 +404,8 @@ function ArrayFields({ spec, value, path }: NodeProps & { value: unknown[] }) {
               <div className="flex flex-wrap items-center justify-between gap-1 text-xs text-zinc-400">
                 {axis.label}
                 {axis.molang && <Variants spec={axis} path={keys} value={v} />}
+                {axis.molang && (typeof v === "number" || typeof v === "string") &&
+                  <MolangButton value={v} change={(text) => update(keys, text)} />}
               </div>
               <Scalar spec={axis} value={v} path={keys} />
             </div>
@@ -504,6 +507,8 @@ function Node({
         </button>
       )}
       <Variants value={value} spec={spec} path={path} />
+      {spec.molang && (typeof value === "number" || typeof value === "string") &&
+        <MolangButton value={value} change={(text) => update(path, text)} />}
       {tools}
     </div>
   );
