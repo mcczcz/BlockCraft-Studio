@@ -5,6 +5,8 @@ import { EditorSession } from "./editorTabs.js";
 import { AudioPreview, audioType } from "./AudioPreview.js";
 import { useProjectStore } from "../store/projectStore.js";
 import { useTheme } from "../theme.js";
+import { isScript } from "./scripts/scriptProject.js";
+import { SnippetPicker } from "./scripts/SnippetPicker.js";
 
 const Editor = lazy(() => import("./LocalMonaco.js"));
 const compactScreen = window.matchMedia("(max-width: 767px)");
@@ -40,6 +42,8 @@ export const FileContent = memo(function FileContent() {
       input.setSelectionRange(view.text.start, view.text.end);
       input.scrollTop = view.text.top;
       input.scrollLeft = view.text.left;
+    } else if (input && isScript(selectedPath)) {
+      input.setSelectionRange(input.value.length, input.value.length);
     }
     session.cursor.current = () => {
       if (input) return token(input.value, input.selectionStart, input.selectionEnd);
@@ -88,8 +92,7 @@ export const FileContent = memo(function FileContent() {
     if (focusRange) reveal();
   }, [focusRange]);
   if (selectedPath && entry?.kind === "text") {
-    if (compact)
-      return (
+    const content = compact ? (
         <textarea
           ref={textarea}
           aria-label={selectedPath}
@@ -100,8 +103,7 @@ export const FileContent = memo(function FileContent() {
           value={entry.content}
           onChange={(e) => updateTextFile(selectedPath, e.target.value)}
         />
-      );
-    return (
+      ) : (
       <Suspense fallback={<div role="status" className="p-4 text-sm text-zinc-400">正在加载编辑器…</div>}>
         <Editor
           saveViewState={false}
@@ -109,6 +111,10 @@ export const FileContent = memo(function FileContent() {
             editor.current = instance;
             const saved = session?.views.get(selectedPath)?.code;
             if (saved) instance.restoreViewState(saved);
+            else if (isScript(selectedPath)) {
+              const model = instance.getModel();
+              if (model) instance.setPosition(model.getPositionAt(model.getValueLength()));
+            }
             instance.onDidDispose(() => {
               editor.current = null;
             });
@@ -122,6 +128,50 @@ export const FileContent = memo(function FileContent() {
           options={{ minimap: { enabled: false }, fontSize: 14, tabSize: 2, automaticLayout: true }}
         />
       </Suspense>
+    );
+    if (!isScript(selectedPath)) return content;
+    const insert = (header: string, snippet: string, append: boolean) => {
+      const input = textarea.current;
+      const code = editor.current;
+      const model = code?.getModel();
+      const text = input?.value ?? model?.getValue() ?? "";
+      const cursor = code?.getPosition();
+      const at = append ? text.length : input?.selectionStart ??
+        (model && cursor ? model.getOffsetAt(cursor) : text.length);
+      const before = text.slice(0, at);
+      const block = (before && !before.endsWith("\n") ? "\n" : "") + snippet + "\n";
+      if (input) {
+        updateTextFile(selectedPath, header + before + block + text.slice(at));
+        const end = header.length + at + block.length;
+        requestAnimationFrame(() => {
+          input.focus();
+          input.setSelectionRange(end, end);
+        });
+      } else if (code && model) {
+        const edit = (offset: number, value: string) => {
+          const { lineNumber, column } = model.getPositionAt(offset);
+          return {
+            range: { startLineNumber: lineNumber, endLineNumber: lineNumber, startColumn: column, endColumn: column },
+            text: value,
+          };
+        };
+        code.pushUndoStop();
+        code.executeEdits("sapi", at && header ? [edit(0, header), edit(at, block)] : [edit(at, header + block)]);
+        code.pushUndoStop();
+        const end = model.getPositionAt(at + (header + block).replaceAll("\n", model.getEOL()).length);
+        code.setPosition(end);
+        code.revealPositionInCenterIfOutsideViewport(end);
+        requestAnimationFrame(() => code.focus());
+      }
+    };
+    return (
+      <div className="flex h-full min-h-0 flex-col">
+        <div className="flex shrink-0 items-center gap-2 border-b border-ink/8 px-2">
+          <SnippetPicker source={entry.content} insert={insert} />
+          <span className="hidden text-xs text-zinc-400 md:inline">Ctrl + Space 补全 · 悬停查看 API</span>
+        </div>
+        <div className="min-h-0 flex-1">{content}</div>
+      </div>
     );
   }
   return (

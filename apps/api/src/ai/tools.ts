@@ -18,6 +18,7 @@ import {
 import { tool } from "ai";
 import { z } from "zod";
 import { changedFiles, introducedIssues } from "./changes.js";
+import { scriptContext } from "./scriptContext.js";
 import {
   drawing,
   drawTexture,
@@ -32,6 +33,9 @@ export const BEDROCK_SYSTEM_PROMPT = `你是 MC Addon Studio 的基岩版模组�
 分析时先用 analyze_project，再按需追踪引用、搜索、读取文件和校验。只分析、解释或提供建议时不要写文件。列出具体路径、原因和影响。
 修复时先校验和读取问题文件，优先使用结构化工具、精确替换和已有资源。只修复任务范围内的问题，不删除未知字段、不修改无关内容，不用占位图掩盖缺失资源。信息不足时说明缺少什么。
 制作时先检查已有 ID 和路径，按项目命名空间创建。添加物品后使用 draw_texture 绘制原创像素贴图并绑定，除非用户另有要求。默认 16×16，透明背景、清晰轮廓、深浅分层和高光，逐行核对长度。局部修改先用 inspect_texture 查看像素，再用 retouch_texture 改色或点绘。替换已有贴图前检查共享引用，单件物品优先新建独立贴图。配方使用实际工作站标签。
+涉及基岩版 Script API（SAPI）时用 inspect_scripts 核对清单、入口和导入，读取目标脚本及相关文件。用 lookup_script_api 查官方声明、事件参数和调用限制。以实际清单版本为准，版本不符时说明不确定性，不擅自升级、启用 Beta 或虚构接口。
+新脚本用 BP/scripts 下的 JavaScript ES 模块。复用已有入口；仅按需要在 BP/manifest.json 补齐 type 为 script、language 为 javascript、独立 UUID、version 和相对入口 scripts/main.js，依赖使用 module_name 与字符串版本。新项目采用 declarationVersions，表单按需添加 @minecraft/server-ui。新子模块须从入口可达，相对导入含 .js，不重复注册监听。导出不会编译 TS。注意早期执行、beforeEvents 只读限制、system.run 延后写入及定时器清理。
+修改脚本后再用 inspect_scripts 检查草稿，区分已有问题、版本差异和本轮错误。静态检查不能确认游戏运行效果。排错给出路径、行号和触发条件。脚本请求缺少具体功能时先询问。
 复杂任务先列清用户要的交付项，按依赖顺序实际执行，不要只返回计划。多处相互依赖的文本改动可用 edit_files 原子提交。失败后按原因重读原文或修正参数，不要重复提交同一错误，也不要重做已成功的步骤。
 修改后调用 validate_project，优先修复 introduced 中本轮新增的错误，不顺带修改无关旧问题。逐项核对工具返回，说明未完成项和原因。改动只在草稿中，需用户确认应用。不要声称已经运行游戏。`;
 
@@ -78,6 +82,22 @@ export function createBedrockAiTools(
     }
   }
   const readers = {
+    inspect_scripts: tool({
+      description: "Inspect Bedrock SAPI entry, dependencies, static imports and JS/TS diagnostics in the current draft. Optional path prioritizes one file. Does not run scripts.",
+      parameters: z.object({ path: filePath.optional() }),
+      execute: async ({ path }) => {
+        const { inspectScripts } = await import("./sapi.js");
+        return inspectScripts(vfs, path);
+      },
+    }),
+    lookup_script_api: tool({
+      description: "Search pinned official @minecraft/server and server-ui declarations by symbol, e.g. WorldAfterEvents.playerSpawn, Player, sendMessage or ActionFormData.show. Use English identifiers.",
+      parameters: z.object({ target: z.string().trim().min(1).max(120) }),
+      execute: async ({ target }) => {
+        const { lookupApi } = await import("./sapi.js");
+        return lookupApi(target);
+      },
+    }),
     analyze_project: tool({
       description:
         "Summarize the current BP/RP, resources, unresolved links, placeholders and validation results.",
@@ -95,6 +115,7 @@ export function createBedrockAiTools(
         return {
           namespace,
           files: files.length,
+          scripts: files.some((p) => p.startsWith("BP/scripts/")) ? scriptContext(vfs) : undefined,
           counts,
           skipped: references.skipped.slice(0, 20),
           resources: nodes

@@ -4,6 +4,7 @@ import { z } from "zod";
 import { changedFiles, introducedIssues } from "./changes.js";
 import type { getAiModel } from "./client.js";
 import { BillingError } from "./pricing.js";
+import { scriptContext, scriptPath } from "./scriptContext.js";
 import { BEDROCK_SYSTEM_PROMPT, createBedrockAiTools, issueSummary } from "./tools.js";
 
 export class PlanError extends Error {}
@@ -44,7 +45,10 @@ export async function executeAssistant(
   notify: (event: unknown) => Promise<void>,
 ) {
   const calls: Call[] = [];
-  const context = { namespace, selectedPath, validation: issueSummary(baseline) };
+  const scripting = scriptPath.test(selectedPath ?? "") ||
+    /脚本|sapi|script\s*api|@minecraft\/server|BP\/scripts\//i.test([prompt, ...(steps ?? [])].join("\n"));
+  const context = { namespace, selectedPath, validation: issueSummary(baseline),
+    scripts: scripting ? scriptContext(source) : undefined };
   const messages: CoreMessage[] = [
     ...history.map(({ role, content }) =>
       role === "user" ? ({ role, content } as const) : ({ role, content } as const),

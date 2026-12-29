@@ -14,6 +14,8 @@ const labels: Record<string, string> = {
   task_done: "完成任务",
   task_blocked: "任务暂停",
   analyze_project: "分析项目",
+  inspect_scripts: "检查 SAPI 入口、依赖与代码",
+  lookup_script_api: "查阅 SAPI 官方声明",
   inspect_references: "追踪引用",
   list_files: "列出文件",
   search_files: "搜索项目",

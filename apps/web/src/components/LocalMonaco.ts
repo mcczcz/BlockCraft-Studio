@@ -14,4 +14,8 @@ self.MonacoEnvironment = {
 };
 loader.config({ monaco });
 
+for (const language of ["javascript", "typescript"]) {
+  monaco.languages.onLanguage(language, () => void import("./scripts/scriptTypes.js"));
+}
+
 export default Editor;

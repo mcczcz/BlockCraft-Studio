@@ -8,7 +8,7 @@ import { packLabels, type PackKind } from "./packFields.js";
 
 export type LibraryId = Exclude<
   WorkspaceModule["id"],
-  "languages" | "resources" | "references" | "files"
+  "languages" | "scripts" | "resources" | "references" | "files"
 >;
 export const labels: Record<LibraryId, string> = {
   items: "物品",

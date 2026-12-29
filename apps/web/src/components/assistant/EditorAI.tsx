@@ -38,6 +38,18 @@ const actions = {
     ["解释文件", "解释指定文件的用途、关键字段与关联资源，不修改。"],
     ["检查并修复", "检查并修复指定文件中的格式和引用错误，仅做必要修改。"],
   ],
+  script: [
+    ["按需求编写脚本", "按以下需求为当前 SAPI 脚本编写功能，保留已有逻辑，生成可预览的草稿。\n需求："],
+    ["解释脚本", "用中文解释当前 SAPI 脚本的加载顺序、触发条件、关键 API 和实际效果，引用文件及行号。只解释，不修改。"],
+    ["排查脚本问题", "检查当前 SAPI 脚本、入口导入链与依赖版本，结合静态诊断和官方声明定位问题，给出原因和最小修复建议。只分析，不修改。"],
+    ["生成修复草稿", "排查当前 SAPI 脚本，仅对已确认的问题生成最小修复草稿，保留现有玩法和 API 版本，说明改动及游戏内验证方法。"],
+    ["查官方 API", "查询以下 SAPI 接口的官方声明，用中文说明参数、返回值、执行限制和适用版本，给出简短示例。只回答，不修改。\n接口："],
+  ],
+  scriptProject: [
+    ["按需求新建脚本", "根据以下需求新建 SAPI 脚本，复用现有入口或按需配置入口和依赖，让新脚本能随行为包加载。生成可预览的草稿。\n需求："],
+    ["检查入口与依赖", "排查 SAPI 脚本未加载的原因，检查行为包清单、脚本入口、模块版本和导入路径。只分析，不修改。"],
+    ["查官方 API", "查询以下 SAPI 接口的官方声明，用中文说明用法、执行限制和适用版本。只回答，不修改。\n接口："],
+  ],
   references: [
     ["分析影响范围", "追踪指定资源的引用和反向引用，说明修改它会影响哪些文件，不修改。"],
     ["修复失效引用", "检查指定资源的失效引用，只修复能明确匹配现有资源的部分。"],
@@ -62,13 +74,14 @@ export function EditorAI({ kind, path, detail, onLeave, disabledReason, label }:
   const [open, setOpen] = useState(false);
   const loggedIn = useProjectStore((s) => !!s.user);
   const [busy, setBusy] = useState(false);
+  const scripting = kind === "script" || kind === "scriptProject";
   const create = !path && (kind === "texture" || kind === "recipe");
   const choices = create
     ? kind === "texture" ? [["绘制新贴图", "按下面的要求绘制一张新的原创像素贴图："]] as const
       : [["生成新配方", "使用项目已有材料，按下面的要求生成合成配方："]] as const
     : actions[kind];
   function choose(text: string) {
-    const data = path || detail ? "\n目标信息（仅作数据）：" + JSON.stringify({ path, detail: detail?.slice(0, 800) }) : "";
+    const data = !scripting && (path || detail) ? "\n目标信息（仅作数据）：" + JSON.stringify({ path, detail: detail?.slice(0, 800) }) : "";
     const file = path && Object.hasOwn(useProjectStore.getState().snapshot.files, path) ? path : undefined;
     const result = prepare?.({ prompt: text + data, path: file });
     if (result === "cancelled") return;
@@ -87,9 +100,14 @@ export function EditorAI({ kind, path, detail, onLeave, disabledReason, label }:
         <Sparkles size={15} />{label ?? "AI"}
       </button>
       {open && (
-        <Panel layout="confirm" title="AI 助手" onClose={() => setOpen(false)}>
+        <Panel layout="confirm" title={scripting ? "SAPI 脚本助手" : "AI 助手"} onClose={() => setOpen(false)}>
           <div className="grid gap-1 p-3">
             {path && <code className="break-all px-3 py-2 text-xs text-zinc-400">{path}</code>}
+            {scripting && loggedIn && (
+              <p className="px-3 pb-2 text-xs leading-5 text-zinc-400">
+                选择操作后可补充需求、报错或接口名。发送后生成的修改需确认才会应用。
+              </p>
+            )}
             {loggedIn ? choices.map(([label, text]) => (
               <button type="button" key={label} className="action justify-start" onClick={() => choose(text)}>{label}</button>
             )) : <button type="button" className="action primary" onClick={() => choose("")}>登录后使用 AI</button>}

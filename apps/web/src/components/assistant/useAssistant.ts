@@ -1,3 +1,4 @@
+import { isScript, manifestPath, scriptInfo } from "../scripts/scriptProject.js";
 import type { VfsSnapshot } from "@mc-studio/bedrock";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { retryAnalysis, useProjectStore } from "../../store/projectStore.js";
@@ -179,7 +180,15 @@ export function useAssistant(scope: string, userId: string, open: boolean) {
     if (plan && !window.confirm("放弃尚未执行的计划并补充编辑器需求？")) return "cancelled" as const;
     setPlan(undefined);
     setPrompt((old) => old.trim() ? old + "\n" + text : text);
-    if (path) setReferences((old) => [path, ...old.filter((value) => value !== path)]);
+    if (path) {
+      const focus = [path];
+      if (isScript(path)) {
+        const info = scriptInfo(draft?.result ?? snapshot);
+        if (files[manifestPath]) focus.push(manifestPath);
+        if (files[info.path]) focus.push(info.path);
+      }
+      setReferences((old) => [...new Set([...focus, ...old])]);
+    }
     setError("");
     setEditorRequest((n) => n + 1);
     return true;

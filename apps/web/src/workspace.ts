@@ -11,6 +11,7 @@ import {
   Clock3,
   CloudFog,
   CloudSun,
+  Code2,
   Cog,
   Compass,
   Contrast,
@@ -58,6 +59,8 @@ import { FilesWorkspace } from "./components/FilesWorkspace.js";
 import { ItemsWorkspace } from "./components/ItemsWorkspace.js";
 import { LanguagesWorkspace } from "./components/LanguagesWorkspace.js";
 import { RecipesWorkspace } from "./components/RecipesWorkspace.js";
+import { ScriptsWorkspace } from "./components/scripts/ScriptsWorkspace.js";
+import { isScript } from "./components/scripts/scriptProject.js";
 import { ReferencesWorkspace } from "./components/ReferencesWorkspace.js";
 import { TexturesWorkspace } from "./components/TexturesWorkspace.js";
 import { entityPaths } from "./components/entity.js";
@@ -169,6 +172,16 @@ export const modules = [
     icon: ArrowRightLeft,
     matches: isTradeTable,
     View: DefinitionWorkspace,
+  },
+
+  {
+    id: "scripts",
+    group: "bp_core",
+    pack: "bp",
+    label: "脚本 SAPI",
+    icon: Code2,
+    matches: isScript,
+    View: ScriptsWorkspace,
   },
 
   // ── 行为包（BP）：世界与生成 ──

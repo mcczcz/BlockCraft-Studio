@@ -60,7 +60,7 @@ export function FilesWorkspace({ paths, section, navigate, module }: WorkspacePr
             </button>
           )}
           {selected && (
-            <EditorAI kind="file" path={selected} detail={module.label + " · " + selected} />
+            <EditorAI kind={editor && editor.id === "scripts" ? "script" : "file"} path={selected} detail={module.label + " · " + selected} />
           )}
           {editor && (
             <button
@@ -69,7 +69,7 @@ export function FilesWorkspace({ paths, section, navigate, module }: WorkspacePr
               onClick={() => navigate(editor.id, "edit")}
             >
               <SlidersHorizontal size={16} />
-              可视化编辑
+              {editor.id === "scripts" ? "脚本 SAPI" : "可视化编辑"}
             </button>
           )}
         </div>
