@@ -1,7 +1,7 @@
 import AjvModule from "ajv";
 import { buildReferences } from "./references.js";
 import { checkItemComponents } from "./components/itemValidation.js";
-import { TARGET_FORMAT_VERSION, IDENTIFIER_REGEX } from "./constants.js";
+import { IDENTIFIER_REGEX } from "./constants.js";
 import type { ValidationIssue, ValidationResult } from "./types.js";
 import type { VirtualFileSystem } from "./vfs.js";
 
@@ -270,8 +270,7 @@ export function analyzeProject(vfs: VirtualFileSystem, namespace?: string) {
       seenIdentifiers.set(identifier, path);
     }
 
-    if ((data as { format_version: string }).format_version === TARGET_FORMAT_VERSION)
-      checkItemComponents(path, itemBody.components, issues);
+    checkItemComponents(path, itemBody.components, issues, (data as { format_version: string }).format_version);
     const iconKey = extractIconKey(itemBody.components["minecraft:icon"]);
     if (iconKey) {
       const atlasEntry = textureData[iconKey];

@@ -1,4 +1,4 @@
-import { TARGET_BEDROCK_VERSION, VirtualFileSystem, listRegisteredItems } from "@mc-studio/bedrock";
+import { projectFormatVersion, VirtualFileSystem, listRegisteredItems } from "@mc-studio/bedrock";
 import {
   AlertCircle,
   AlertTriangle,
@@ -184,7 +184,7 @@ export function ProjectOverview({ paths, navigate, onNew, onResume, onValidation
                   <code className="max-w-full truncate text-emerald-300" title={namespace}>
                     {namespace}
                   </code>
-                  <span>Bedrock {TARGET_BEDROCK_VERSION}</span>
+                  <span>最低引擎 {projectFormatVersion(snapshot)}</span>
                 </div>
               </div>
             </div>

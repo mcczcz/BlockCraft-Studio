@@ -1,4 +1,4 @@
-import { SHORT_NAME_REGEX, VirtualFileSystem } from "@mc-studio/bedrock";
+import { projectFormatVersion, SHORT_NAME_REGEX, VirtualFileSystem } from "@mc-studio/bedrock";
 import { Check } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { useProjectStore } from "../store/projectStore.js";
@@ -129,7 +129,7 @@ export function CreateDefinition({
     if (!valid || duplicate || (block && !ready)) return;
     const vfs = VirtualFileSystem.fromSnapshot(snapshot);
     if (block) {
-      const doc = newBlock(id, template);
+      const doc = newBlock(id, template, projectFormatVersion(snapshot));
       vfs.writeJson(path, doc);
       for (const [locale, value] of [
         ["zh_CN", zh.trim() || name],

@@ -1,4 +1,4 @@
-import { IDENTIFIER_REGEX, SHORT_NAME_REGEX, VirtualFileSystem } from "@mc-studio/bedrock";
+import { IDENTIFIER_REGEX, projectFormatVersion, SHORT_NAME_REGEX, VirtualFileSystem } from "@mc-studio/bedrock";
 import { ArrowRight, Plus, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useProjectStore } from "../store/projectStore.js";
@@ -67,7 +67,7 @@ export function CreateEntity({ kind, target, onClose, onCreated }: {
         e.preventDefault();
         if (error) return;
         const vfs = VirtualFileSystem.fromSnapshot(snapshot);
-        vfs.writeJson(path, newEntityFile(kind, id));
+        vfs.writeJson(path, newEntityFile(kind, id, projectFormatVersion(snapshot)));
         applySnapshot(vfs.toSnapshot());
         onCreated(path);
       }}>

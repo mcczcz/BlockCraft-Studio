@@ -1,4 +1,4 @@
-import { TARGET_FORMAT_VERSION } from "../constants.js";
+import { projectFormatVersion } from "../manifest.js";
 import type { VirtualFileSystem } from "../vfs.js";
 import { itemLanguagePaths } from "../itemLanguagePaths.js";
 
@@ -125,7 +125,7 @@ function parseWithLanguages(
     ok: true,
     doc: {
       path,
-      formatVersion: parsed.format_version ?? TARGET_FORMAT_VERSION,
+      formatVersion: parsed.format_version ?? projectFormatVersion(vfs),
       identifier,
       menuCategory: itemBlock.description?.menu_category?.category ?? "items",
       components: { ...(itemBlock.components ?? {}) },

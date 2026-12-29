@@ -6,7 +6,6 @@ import {
   type ComponentCategory,
   type ComponentFieldSpec,
   ITEM_COMPONENT_CATALOG,
-  TARGET_FORMAT_VERSION,
   type ItemMenuCategory,
   getItemComponentSpec,
   type parseItemDocument,
@@ -318,13 +317,8 @@ export function ItemGuiEditor({
           <section className="surface space-y-3">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-sm font-semibold">基本信息</h2>
-              <span className="chip font-mono">v{doc.formatVersion}</span>
+              <span className="chip font-mono" title="当前文件的 format_version">格式 {doc.formatVersion}</span>
             </div>
-            {doc.formatVersion !== TARGET_FORMAT_VERSION && (
-              <p className="rounded-lg border border-amber-400/25 bg-amber-400/5 px-2.5 py-1.5 text-[13px] text-amber-300">
-                组件目录使用 {TARGET_FORMAT_VERSION}，部分字段可能不兼容。
-              </p>
-            )}
             <TextureButton itemPath={filePath} />
             <div className="grid grid-cols-2 gap-1.5">
               <button
@@ -783,7 +777,14 @@ export function ItemGuiEditor({
                                 >
                                   {field.label}
                                 </label>
-                                {(field.type === "integer" || field.type === "number") && (
+                                {componentId === "minecraft:food" && field.key === "saturation_modifier" && typeof val === "string" ? (
+                                  <select id={inputId} className="control w-full" value={val}
+                                    onChange={(e) => updateField(field, e.target.value)}>
+                                    {[...new Set(["poor", "low", "normal", "good", "supernatural", val])].map((level) => (
+                                      <option key={level} value={level}>{level}</option>
+                                    ))}
+                                  </select>
+                                ) : (field.type === "integer" || field.type === "number") && (
                                   <NumberControl
                                     id={inputId}
                                     field={field}

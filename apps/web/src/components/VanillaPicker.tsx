@@ -1,9 +1,9 @@
 import { AnalysisNotice } from "./AnalysisNotice.js";
-import { readRecipe, TARGET_BEDROCK_VERSION } from "@mc-studio/bedrock";
+import { readRecipe } from "@mc-studio/bedrock";
 import { BookOpen, Box, Search } from "lucide-react";
 import { useState, useEffect, useMemo } from "react";
 import { useProjectStore } from "../store/projectStore.js";
-import { addTemplate, hasVanillaDefinitions, templates, useVanilla, type Template, type PackKind } from "../vanilla.js";
+import { addTemplate, hasVanillaDefinitions, templates, useVanilla, vanillaSource, type Template, type PackKind } from "../vanilla.js";
 import { labels, type LibraryId } from "./resourceImpact.js";
 import { blockInfo, editable, isRow, readJson } from "./blockLoot.js";
 import { entityInfo } from "./entity.js";
@@ -137,7 +137,7 @@ function VanillaPicker({ kind, onOpen, onDraft, close }: Props & { close: () => 
   const label = labels[kind];
   return (
     <Panel
-      title={"原版模板包 · " + label + " · BE " + TARGET_BEDROCK_VERSION}
+      title={"原版模板包 · " + label}
       layout="picker"
       onClose={close}
     >
@@ -228,6 +228,9 @@ function VanillaPicker({ kind, onOpen, onDraft, close }: Props & { close: () => 
             <div className="flex items-center gap-2">
               <strong className="truncate">{current.name}</strong>
               <span className="chip shrink-0">{current.type}</span>
+              {isRow(current.doc) && typeof current.doc.format_version === "string" && (
+                <span className="chip shrink-0">格式 {current.doc.format_version}</span>
+              )}
             </div>
             <code className="break-all text-xs text-zinc-400">{current.path}</code>
             {raw ? (
@@ -273,12 +276,12 @@ function VanillaPicker({ kind, onOpen, onDraft, close }: Props & { close: () => 
         </p>
         <div className="flex items-center justify-between gap-2">
           <a
-            href="https://github.com/Mojang/bedrock-samples/tree/v1.26.70.3"
+            href={"https://github.com/Mojang/bedrock-samples/tree/" + vanillaSource.tag}
             target="_blank"
             rel="noreferrer"
             className="text-xs text-zinc-400 underline"
           >
-            Mojang 官方样例
+            Mojang 样例来源 · {vanillaSource.directory}
           </a>
           {analyzing && <AnalysisNotice />}
           <button

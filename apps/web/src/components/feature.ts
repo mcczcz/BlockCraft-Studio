@@ -1,4 +1,4 @@
-import { TARGET_FORMAT_VERSION, type VfsSnapshot } from "@mc-studio/bedrock";
+import type { VfsSnapshot } from "@mc-studio/bedrock";
 import { type Row, isRow, obj, readJson, str } from "./blockLoot.js";
 
 export const featurePaths = {
@@ -256,9 +256,10 @@ export function newFeature(
   type: Template | "rule",
   target: string,
   underground: boolean,
+  formatVersion: string,
   targetType?: string,
 ) {
-  const format_version = type === "rule" ? "1.21.40" : TARGET_FORMAT_VERSION;
+  const format_version = type === "rule" ? "1.21.40" : formatVersion;
   const carver = targetType?.endsWith("cave_carver");
   if (type === "rule")
     return {

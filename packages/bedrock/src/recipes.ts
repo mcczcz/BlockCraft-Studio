@@ -1,4 +1,5 @@
 import { TARGET_FORMAT_VERSION } from "./constants.js";
+import { projectFormatVersion } from "./manifest.js";
 import type { VirtualFileSystem } from "./vfs.js";
 
 export const recipeKinds = {
@@ -248,12 +249,12 @@ function shapedPattern(slots: (JsonObject | undefined)[]) {
   return { pattern, key };
 }
 
-export function recipeDocument(recipe: Recipe, original?: string) {
+export function recipeDocument(recipe: Recipe, original?: string, formatVersion: string = TARGET_FORMAT_VERSION) {
   const { kind, identifier, slots, output, count, stations } = recipe;
   const type = recipeKinds[kind];
   const file: JsonObject = original
     ? JSON.parse(original)
-    : { format_version: TARGET_FORMAT_VERSION };
+    : { format_version: formatVersion };
   const body = (file[type] ?? {}) as JsonObject;
   body.description = { ...(body.description as JsonObject), identifier };
   body.tags = stations;
@@ -379,6 +380,6 @@ export function writeRecipe(
     )
       throw new Error("该配方 ID 已在 " + other + " 中使用。");
   }
-  vfs.writeJson(target, recipeDocument(recipe, path ? vfs.readText(path) : template));
+  vfs.writeJson(target, recipeDocument(recipe, path ? vfs.readText(path) : template, projectFormatVersion(vfs)));
   return target;
 }

@@ -2,8 +2,8 @@ import {
   NAMESPACE_REGEX,
   PLACEHOLDER_PNG_BASE64,
   SHORT_NAME_REGEX,
-  TARGET_FORMAT_VERSION,
 } from "../constants.js";
+import { projectFormatVersion } from "../manifest.js";
 import type { ItemDefinitionInput } from "../types.js";
 import type { VirtualFileSystem } from "../vfs.js";
 import { itemLanguagePaths } from "../itemLanguagePaths.js";
@@ -73,7 +73,7 @@ export function addItemToVfs(
   }
 
   const itemJson = {
-    format_version: TARGET_FORMAT_VERSION,
+    format_version: projectFormatVersion(vfs),
     "minecraft:item": {
       description: {
         identifier,

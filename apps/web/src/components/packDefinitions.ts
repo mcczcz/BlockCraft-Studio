@@ -1,4 +1,4 @@
-import { TARGET_FORMAT_VERSION, type VfsSnapshot } from "@mc-studio/bedrock";
+import { projectFormatVersion, type VfsSnapshot } from "@mc-studio/bedrock";
 import { applyEdits, modify, parse, type ParseError, type JSONPath } from "jsonc-parser";
 import { audioType } from "./AudioPreview.js";
 import { behaviorBiome, biomeFields, clientBiome } from "./biomeFields.js";
@@ -163,6 +163,7 @@ export function newPackFile(
   namespace: string,
   name: string,
   audio: string,
+  files: VfsSnapshot["files"],
   terrain = false,
 ): { path: string; id: string; doc: Row | unknown[] } {
   const prefix = client ? "RP/" : "BP/";
@@ -197,7 +198,7 @@ export function newPackFile(
         path: prefix + "biomes/" + name + (client ? ".client_biome.json" : ".biome.json"),
         id,
         doc: {
-          format_version: TARGET_FORMAT_VERSION,
+          format_version: projectFormatVersion({ files }, client ? "RP" : "BP"),
           [root]: { description, components: client ? clientBiome : behaviorBiome },
         },
       };
@@ -219,7 +220,7 @@ export function newPackFile(
         path: soundFile,
         id: short,
         doc: {
-          format_version: TARGET_FORMAT_VERSION,
+          format_version: projectFormatVersion({ files }, "RP"),
           [root]: { [short]: { ...soundEvent, sounds: [audio || "sounds/" + name] } },
         },
       };
@@ -383,7 +384,7 @@ export function newPackFile(
         path: "BP/cameras/presets/" + name + "_aim_assist_preset.json",
         id,
         doc: {
-          format_version: TARGET_FORMAT_VERSION,
+          format_version: projectFormatVersion({ files }),
           [root]: {
             identifier: id,
             default_item_settings: "default",
@@ -397,7 +398,7 @@ export function newPackFile(
         path: "BP/cameras/presets/categories.json",
         id,
         doc: {
-          format_version: TARGET_FORMAT_VERSION,
+          format_version: projectFormatVersion({ files }),
           [root]: { categories: [{ name: id, priorities: {} }] },
         },
       };
@@ -450,7 +451,7 @@ export function newPackFile(
       return {
         path: dirs[kind] + "/" + name + ".json",
         id,
-        doc: { format_version: data.format_version ?? TARGET_FORMAT_VERSION, [root]: body },
+        doc: { format_version: data.format_version ?? projectFormatVersion({ files }, dirs[kind].startsWith("RP/") ? "RP" : "BP"), [root]: body },
       };
     }
   }

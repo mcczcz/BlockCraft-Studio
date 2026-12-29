@@ -5,6 +5,7 @@ import {
   emptyRecipe,
   listRegisteredItems,
   recipeDocument,
+  projectFormatVersion,
   readRecipe,
   recipeItemId,
   recipeInputs,
@@ -691,6 +692,7 @@ export function RecipeEditor({ initial, path, output, onClose, onSaved }: Props)
                 recipeDocument(
                   recipe,
                   path ? VirtualFileSystem.fromSnapshot(snapshot).readText(path) : template,
+                  projectFormatVersion(snapshot),
                 ),
                 null,
                 2,

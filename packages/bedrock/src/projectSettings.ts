@@ -1,5 +1,5 @@
 import { NAMESPACE_REGEX } from "./constants.js";
-import type { BedrockManifest, ManifestDependency } from "./manifest.js";
+import { isEngineVersion, type BedrockManifest, type ManifestDependency } from "./manifest.js";
 import { createEmptyAddonProject } from "./project.js";
 import type { AddonProjectMeta } from "./types.js";
 import type { VirtualFileSystem } from "./vfs.js";
@@ -66,6 +66,7 @@ export function readProjectSettings(vfs: VirtualFileSystem): ProjectSettings {
     name: name.replace(/\s*\((BP|RP)\)$/i, ""),
     description,
     version: header.version,
+    minEngineVersion: isEngineVersion(header.min_engine_version) ? header.min_engine_version : undefined,
     namespace: detectNamespace(vfs),
   };
 }
@@ -116,6 +117,8 @@ export function updateProjectSettings(
 ) {
   if (!NAMESPACE_REGEX.test(next.namespace)) throw new Error("命名空间格式错误。");
   const changedVersion = previous.version.join(".") !== next.version.join(".");
+  const changedEngine = next.minEngineVersion &&
+    previous.minEngineVersion?.join(".") !== next.minEngineVersion.join(".");
   const manifests = packs.map((dir) => vfs.readJson<BedrockManifest>(dir + "/manifest.json"));
   for (const [index, dir] of packs.entries()) {
     const manifest = manifests[index];
@@ -132,6 +135,7 @@ export function updateProjectSettings(
       if (dependencies.length) manifest.dependencies = dependencies;
       else delete manifest.dependencies;
     }
+    if (changedEngine && next.minEngineVersion) manifest.header.min_engine_version = [...next.minEngineVersion];
     if (changedVersion) {
       manifest.header.version = next.version;
       for (const mod of manifest.modules) mod.version = next.version;
@@ -142,6 +146,7 @@ export function updateProjectSettings(
     }
     if (
       dependencies ||
+      changedEngine ||
       changedVersion ||
       previous.name !== next.name ||
       previous.description !== next.description

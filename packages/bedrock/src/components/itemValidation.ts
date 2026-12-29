@@ -60,7 +60,10 @@ function suggestion(input: string, choices: string[]) {
   return best ? "建议检查是否应为 " + best + "。" : "请检查拼写。";
 }
 
-export function checkItemComponents(path: string, components: Data, issues: ValidationIssue[]) {
+export function checkItemComponents(path: string, components: Data, issues: ValidationIssue[], format: string) {
+  // The catalogue describes the 1.26 family. Other formats can use different field
+  // names and representations, e.g. string saturation levels in vanilla 1.10 food.
+  const modern = /^1\.26(?:\.\d+)?$/.test(format);
   const durability = components["minecraft:durability"];
   const maxDurability = object(durability) ? durability.max_durability : undefined;
   for (const [id, value] of Object.entries(components)) {
@@ -78,6 +81,17 @@ export function checkItemComponents(path: string, components: Data, issues: Vali
           "，" +
           reason,
       });
+    }
+    if (!modern) {
+      if (id === "minecraft:max_stack_size") {
+        const wrapped = object(value);
+        number(wrapped ? value.value : value, wrapped ? "/value" : "", true, 1, 64);
+      }
+      if (id === "minecraft:durability" && object(value) && "max_durability" in value)
+        number(value.max_durability, "/max_durability", true, 1);
+      if (id === "minecraft:food" && object(value) && "nutrition" in value)
+        number(value.nutrition, "/nutrition", true, 0);
+      continue;
     }
     if (!spec) {
       if (id.startsWith("minecraft:") || !id.includes(":")) {

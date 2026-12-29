@@ -1,5 +1,7 @@
 import {
   NAMESPACE_REGEX,
+  TARGET_FORMAT_VERSION,
+  isEngineVersion,
   type ProjectSettings,
   VirtualFileSystem,
   readProjectSettings,
@@ -47,6 +49,7 @@ export function ProjectPanel({ initial, onClose, onOpen, onHistory }: Props) {
   const [ns, setNs] = useState("");
   const [description, setDescription] = useState("");
   const [version, setVersion] = useState("1.0.0");
+  const [engine, setEngine] = useState<string>(TARGET_FORMAT_VERSION);
   const [dependencies, setDependencies] = useState<DependencyDraft>();
   const [icon, setIcon] = useState<string | null>();
   const [local, setLocal] = useState<RecentProject[] | null>(null);
@@ -65,6 +68,7 @@ export function ProjectPanel({ initial, onClose, onOpen, onHistory }: Props) {
       setNs(settings ? namespace : "");
       setDescription(settings?.description ?? "");
       setVersion(settings?.version.join(".") ?? "1.0.0");
+      setEngine(settings?.minEngineVersion?.join(".") ?? TARGET_FORMAT_VERSION);
       setIcon(undefined);
       setMigrate(false);
       setMode(next);
@@ -290,11 +294,16 @@ export function ProjectPanel({ initial, onClose, onOpen, onHistory }: Props) {
               const parts = version.split(".").map(Number);
               if (!/^\d+\.\d+\.\d+$/.test(version) || parts.some((n) => n > 65535))
                 throw new Error("版本格式如 1.0.0，每段应介于 0 和 65535 之间。");
+              const engineParts = engine.trim().split(".").map(Number);
+              if (!/^\d+\.\d+\.\d+$/.test(engine.trim()) || !isEngineVersion(engineParts) ||
+                  engineParts[0] < 1 || engineParts.some((n) => n > 65535))
+                throw new Error("最低引擎版本请填写三段数字，例如 1.21.100 或 1.26.30。");
               const settings: ProjectSettings = {
                 name: name.trim(),
                 namespace: ns,
                 description,
                 version: parts as ProjectSettings["version"],
+                minEngineVersion: engineParts,
                 icon,
               };
               if (edit) {
@@ -377,6 +386,14 @@ export function ProjectPanel({ initial, onClose, onOpen, onHistory }: Props) {
               value={version}
               onChange={(e) => setVersion(e.target.value)}
             />
+          </label>
+          <label className="grid gap-1.5">
+            最低引擎版本
+            <input className="control font-mono" required value={engine}
+              placeholder="例如 1.21.100" onChange={(e) => setEngine(e.target.value)} />
+            <span className="text-xs leading-5 text-zinc-400">
+              修改后同步 BP 和 RP 清单，作为新建物品、方块等的默认格式。已有文件和原版模板保留各自格式，不自动转换组件。
+            </span>
           </label>
           <label className="grid gap-1.5">
             项目描述

@@ -1,4 +1,4 @@
-import { TARGET_BEDROCK_VERSION, VirtualFileSystem, type VfsSnapshot } from "@mc-studio/bedrock";
+import { VirtualFileSystem, type VfsSnapshot } from "@mc-studio/bedrock";
 import { useEffect, useState, useMemo } from "react";
 import { type RecipeKind, defaultStation, recipeStationTags } from "@mc-studio/bedrock";
 import type { LibraryId } from "./components/resourceImpact.js";
@@ -37,7 +37,9 @@ export type Template = {
   keywords?: string;
   doc?: Record<string, unknown> | unknown[];
 };
-const root = "/vanilla/" + TARGET_BEDROCK_VERSION + "/";
+// Version of the bundled sample files, independent of the user's project.
+export const vanillaSource = { directory: "26.70", tag: "v1.26.70.3" };
+const root = "/vanilla/" + vanillaSource.directory + "/";
 async function read<T>(name: string): Promise<T> {
   const response = await fetch(root + name + ".json");
   if (!response.ok) throw new Error("无法加载原版模板包");

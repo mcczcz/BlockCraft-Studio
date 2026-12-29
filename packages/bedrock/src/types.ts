@@ -25,6 +25,7 @@ export interface AddonProjectMeta {
   description: string;
   namespace: string;
   version?: [number, number, number];
+  minEngineVersion?: [number, number, number];
   bpHeaderUuid?: string;
   bpModuleUuid?: string;
   rpHeaderUuid?: string;

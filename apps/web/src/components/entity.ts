@@ -1,4 +1,4 @@
-import { TARGET_FORMAT_VERSION, type VfsSnapshot } from "@mc-studio/bedrock";
+import type { VfsSnapshot } from "@mc-studio/bedrock";
 import { type Row, isRow, obj, readJson, rows, str } from "./blockLoot.js";
 
 export const entityPaths = {
@@ -41,7 +41,7 @@ export function newCondition(): Row {
   };
 }
 
-export function newEntityFile(kind: EntityKind, identifier: string) {
+export function newEntityFile(kind: EntityKind, identifier: string, formatVersion: string) {
   if (kind === "spawn_rules") {
     return {
       format_version: "1.8.0",
@@ -52,7 +52,7 @@ export function newEntityFile(kind: EntityKind, identifier: string) {
     };
   }
   return {
-    format_version: TARGET_FORMAT_VERSION,
+    format_version: formatVersion,
     "minecraft:entity": {
       description: { identifier, is_spawnable: true, is_summonable: true, is_experimental: false },
       components: {

@@ -1,4 +1,4 @@
-import { SHORT_NAME_REGEX, VirtualFileSystem, type VfsSnapshot } from "@mc-studio/bedrock";
+import { projectFormatVersion, SHORT_NAME_REGEX, VirtualFileSystem, type VfsSnapshot } from "@mc-studio/bedrock";
 import { ArrowRight, Plus } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useProjectStore } from "../store/projectStore.js";
@@ -95,7 +95,7 @@ export function CreateFeature({
           const vfs = VirtualFileSystem.fromSnapshot(snapshot);
           vfs.writeJson(
             path,
-            newFeature(id, rule ? "rule" : template, ref, underground, targetType),
+            newFeature(id, rule ? "rule" : template, ref, underground, projectFormatVersion(snapshot), targetType),
           );
           applySnapshot(vfs.toSnapshot());
           onCreated(path);

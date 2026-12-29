@@ -1,6 +1,4 @@
-/**
- * Target Minecraft Bedrock Edition version locked across schemas, builders, and AI prompts.
- */
+/** Defaults for new projects without a manifest. Existing files keep their own format. */
 export const TARGET_BEDROCK_VERSION = "26.70" as const;
 export const TARGET_FORMAT_VERSION = `1.${TARGET_BEDROCK_VERSION}` as const;
 export const TARGET_MIN_ENGINE_VERSION: [number, number, number] = [1, 26, 70];

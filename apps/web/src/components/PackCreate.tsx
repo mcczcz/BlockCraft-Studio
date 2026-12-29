@@ -95,7 +95,7 @@ export function PackCreate({
   const [name, setName] = useState("");
   const audio = useMemo(() => (sounds ? projectAudio(allPaths) : []), [sounds, allPaths]);
   const [clip, setClip] = useState(audio[0]?.name ?? "");
-  const draft = newPackFile(kind, client, namespace, name, clip, terrain);
+  const draft = newPackFile(kind, client, namespace, name, clip, files, terrain);
   const { path, id, doc } = draft;
   const target = paths.find((p) => p.toLowerCase() === path.toLowerCase()) ?? path;
   const current = files[target];

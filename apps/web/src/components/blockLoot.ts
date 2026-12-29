@@ -1,4 +1,4 @@
-import { TARGET_FORMAT_VERSION, type VfsSnapshot } from "@mc-studio/bedrock";
+import type { VfsSnapshot } from "@mc-studio/bedrock";
 
 export type Row = Record<string, unknown>;
 export type DefinitionKind = "blocks" | "loot_tables";
@@ -78,10 +78,10 @@ export const blockTemplates = [
   },
 ];
 
-export function newBlock(identifier: string, index: number) {
+export function newBlock(identifier: string, index: number, formatVersion: string) {
   const template = blockTemplates[index]!;
   return {
-    format_version: TARGET_FORMAT_VERSION,
+    format_version: formatVersion,
     "minecraft:block": {
       description: { identifier, menu_category: { category: template.category } },
       components: {
