@@ -1,4 +1,6 @@
 import { ImportPanel } from "./components/ImportPanel.js";
+import { ScriptCheckPanel } from "./components/scripts/ScriptCheckPanel.js";
+import { hasScripts, type ScriptBuild } from "./components/scripts/scriptBuild.js";
 import {
   AlertCircle,
   CheckCircle2,
@@ -34,7 +36,7 @@ import { useWorkspacePreferences } from "./store/workspacePreferences.js";
 import { toggleTheme, useTheme } from "./theme.js";
 import { type Section, type WorkspaceId, modules } from "./workspace.js";
 
-type Tool = "local" | "validation" | "projects" | "new" | "account" | "export" | "history";
+type Tool = "local" | "validation" | "projects" | "new" | "account" | "export" | "history" | "scriptExport";
 
 export function App({ localOnly }: { localOnly: boolean }) {
   const [offline, setOffline] = useState(!navigator.onLine);
@@ -158,11 +160,16 @@ export function App({ localOnly }: { localOnly: boolean }) {
     const fallback = modules.find((m) => m.id !== "references" && m.matches(path));
     navigate(fallback?.id ?? "files", "edit");
   }
-  async function handleExport() {
-    const { namespace, exportArchive } = useProjectStore.getState();
+  async function handleExport(scripts?: ScriptBuild) {
+    const { namespace, exportArchive, snapshot } = useProjectStore.getState();
+    if (!scripts && hasScripts(snapshot)) {
+      setTool("scriptExport");
+      return;
+    }
+    if (scripts) closeTool();
     setExporting(true);
     try {
-      const bytes = await exportArchive();
+      const bytes = await exportArchive(scripts);
       const blob = new Blob([bytes], { type: "application/zip" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -461,6 +468,9 @@ export function App({ localOnly }: { localOnly: boolean }) {
             {notice}
           </p>
         </Panel>
+      )}
+      {tool === "scriptExport" && (
+        <ScriptCheckPanel navigate={navigate} close={closeTool} onExport={handleExport} />
       )}
       {(tool === "validation" || tool === "export") && (
         <ValidationPanel

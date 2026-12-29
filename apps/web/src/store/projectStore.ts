@@ -24,6 +24,7 @@ import {
   writeTexture,
 } from "@mc-studio/bedrock";
 import { analyze, exportArchive as compressArchive } from "./background.js";
+import { scriptArchive, type ScriptBuild } from "../components/scripts/scriptBuild.js";
 import { create } from "zustand";
 import { deleteProjectHistory, saveVersion } from "./history.js";
 import { hasUnsavedDrafts } from "./draftGuard.js";
@@ -90,7 +91,7 @@ interface ProjectState extends ProjectData {
   restoreVersion: (project: ProjectData) => void;
   historyError: boolean;
 
-  exportArchive: () => Promise<Uint8Array<ArrayBuffer>>;
+  exportArchive: (scripts?: ScriptBuild) => Promise<Uint8Array<ArrayBuffer>>;
 }
 
 function emptyAnalysis(): Pick<ProjectState, "validation" | "references" | "analysisStatus"> {
@@ -354,8 +355,9 @@ export const useProjectStore = create<ProjectState>((set, get) => {
       const selectedPath = path && Object.hasOwn(snapshot.files, path) ? path : null;
       commit(VirtualFileSystem.fromSnapshot(snapshot), { projectName, namespace, selectedPath });
     },
-    exportArchive() {
-      return compressArchive(get().snapshot);
+    exportArchive(scripts) {
+      const { snapshot } = get();
+      return compressArchive(scripts ? scriptArchive(snapshot, scripts) : snapshot);
     },
   };
 });

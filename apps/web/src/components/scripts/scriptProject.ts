@@ -6,6 +6,7 @@ export const server = "@minecraft/server";
 export const forms = "@minecraft/server-ui";
 export const versions = { [server]: "2.12.0", [forms]: "2.4.0" };
 export const isScript = (path: string) => /^BP\/scripts\/.+\.[jt]s$/i.test(path);
+export const runtimePath = (path: string) => path.replace(/\.ts$/i, ".js");
 
 export function scriptInfo(snapshot: VfsSnapshot) {
   const doc = readJson(snapshot, manifestPath);
@@ -14,7 +15,9 @@ export function scriptInfo(snapshot: VfsSnapshot) {
   const scripts = rows(modules) ? modules.filter((m) => m.type === "script") : [];
   const mod = scripts[0];
   const entry = str(mod?.entry) || "scripts/main.js";
-  const path = "BP/" + entry;
+  const output = "BP/" + entry;
+  const tsPath = output.replace(/\.js$/, ".ts");
+  const path = !snapshot.files[output] && snapshot.files[tsPath] ? tsPath : output;
   const file = snapshot.files[path];
   const version = (name: string) =>
     rows(dependencies) ? str(dependencies.find((d) => d.module_name === name)?.version) : "";
@@ -82,31 +85,31 @@ function relativeImport(from: string, to: string) {
   return ("../".repeat(folders.length) || "./") + target.join("/");
 }
 
-export function createScript(snapshot: VfsSnapshot, name: string, link: boolean) {
+export function createScript(snapshot: VfsSnapshot, name: string, link: boolean, language = "js") {
   const { path: main, ready } = scriptInfo(snapshot);
   if (!ready) throw new Error("请先启用脚本入口。");
-  const file = name.trim().replace(/\.js$/, "");
+  const file = name.trim().replace(/\.[jt]s$/i, "");
   if (!/^[\w-]+(?:\/[\w-]+)*$/.test(file)) {
     throw new Error("请用英文、数字、下划线或短横线命名，可用 / 分隔目录。");
   }
-  const path = "BP/scripts/" + file + ".js";
+  const path = "BP/scripts/" + file + "." + language;
   const vfs = VirtualFileSystem.fromSnapshot(snapshot);
   if (
     vfs
       .listFiles()
       .some(
         (p) =>
-          p.toLowerCase() === path.toLowerCase() ||
+          runtimePath(p).toLowerCase() === runtimePath(path).toLowerCase() ||
           p.startsWith(path + "/") ||
           path.startsWith(p + "/"),
       )
   ) {
-    throw new Error("文件或目录已存在，请换一个名称。");
+    throw new Error("文件或目录已存在，或同名 JS 与 TS 会导出到相同路径。");
   }
   vfs.writeText(path, 'import { world, system } from "@minecraft/server";\n\n');
   if (link) {
     const source = vfs.readText(main) ?? "";
-    const specifier = relativeImport(main, path);
+    const specifier = relativeImport(main, runtimePath(path));
     const imports = source.matchAll(/^[ \t]*import\s+(?:[^;"']*?\s+from\s*)?["']([^"']+)["']/gm);
     if (!Array.from(imports).some((match) => match[1] === specifier)) {
       vfs.writeText(

@@ -1,17 +1,7 @@
-import common from "@minecraft/common/index.d.ts?raw";
-import server from "@minecraft/server/index.d.ts?raw";
-import forms from "@minecraft/server-ui/index.d.ts?raw";
-import blocks from "../../../node_modules/@minecraft/vanilla-data/lib/mojang-block.d.ts?raw";
+import { definitions } from "./scriptDeclarations.js";
 import { languages, typescript } from "monaco-editor";
 
 // Ambient modules also resolve in Monaco models opened without a physical node_modules tree.
-const definitions = [
-  ["common", common],
-  ["server", server],
-  ["server-ui", forms],
-  ["vanilla-data", blocks.replaceAll("export declare ", "export ")],
-];
-
 for (const defaults of [typescript.javascriptDefaults, typescript.typescriptDefaults]) {
   for (const [name, source] of definitions) {
     defaults.addExtraLib(

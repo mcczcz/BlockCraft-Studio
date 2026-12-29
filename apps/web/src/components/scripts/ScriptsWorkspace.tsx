@@ -1,4 +1,5 @@
-import { Code2, FileCode2, FolderTree, Plus, Settings2 } from "lucide-react";
+import { Code2, FileCode2, FolderTree, Network, Plus, Settings2 } from "lucide-react";
+import { ScriptCheckPanel } from "./ScriptCheckPanel.js";
 import { useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { useProjectStore } from "../../store/projectStore.js";
@@ -29,6 +30,8 @@ export function ScriptsWorkspace({ paths, section, navigate }: WorkspaceProps) {
   const current = selected && paths.includes(selected) ? selected : null;
   const editing = current && (section === "edit" || section === "code");
   const [name, setName] = useState("");
+  const [language, setLanguage] = useState("js");
+  const [checking, setChecking] = useState(false);
   const [link, setLink] = useState(true);
   const [error, setError] = useState("");
 
@@ -48,6 +51,7 @@ export function ScriptsWorkspace({ paths, section, navigate }: WorkspaceProps) {
   function close() {
     setError("");
     setName("");
+    setLanguage("js");
     setLink(true);
     navigate("scripts", current ? "edit" : "list");
   }
@@ -81,7 +85,7 @@ export function ScriptsWorkspace({ paths, section, navigate }: WorkspaceProps) {
               <span className={info.ready ? "text-emerald-300" : "text-amber-300"}>
                 {info.ready ? "已配置入口" : "待配置入口"}
               </span>
-              <span>JavaScript</span>
+              <span>{info.path.endsWith(".ts") ? "TS → JS" : "JavaScript"}</span>
             </div>
             <code className="block break-all text-zinc-200">{info.entry}</code>
             <div className="flex justify-between">
@@ -112,6 +116,11 @@ export function ScriptsWorkspace({ paths, section, navigate }: WorkspaceProps) {
               </button>
             )}
           </div>
+          {(paths.length > 0 || info.error) && (
+            <button type="button" className="action w-full" onClick={() => setChecking(true)}>
+              <Network size={16} /> 检查脚本与依赖
+            </button>
+          )}
           {info.error ? (
             <p role="alert" className="text-sm text-amber-300">
               {info.error}
@@ -166,11 +175,15 @@ export function ScriptsWorkspace({ paths, section, navigate }: WorkspaceProps) {
             <code className="min-w-0 flex-1 truncate text-xs text-zinc-400" title={current}>
               {current}
             </code>
+            <button type="button" className="action md:hidden" onClick={() => setChecking(true)}>
+              <Network size={14} /> 检查
+            </button>
             <EditorAI kind="script" path={current} label="脚本助手" />
           </div>
           {current.endsWith(".ts") && (
-            <p className="px-3 py-2 text-xs text-amber-300">
-              TypeScript 仅提供编辑提示，导出前需自行编译为 JavaScript。
+            <p className="px-3 py-2 text-xs text-zinc-400">
+              {current.endsWith(".d.ts") ? "类型声明只用于检查，不写入游戏包。" :
+                "导出时自动编译为 JavaScript，项目保留 TS 源码。相对导入请使用 .js 后缀。"}
             </p>
           )}
           <div
@@ -198,6 +211,7 @@ export function ScriptsWorkspace({ paths, section, navigate }: WorkspaceProps) {
           )}
         </div>
       )}
+      {checking && <ScriptCheckPanel navigate={navigate} close={() => setChecking(false)} />}
       {section === "create" && info.ready && (
         <Panel title="新建脚本" layout="confirm" onClose={close}>
           <form
@@ -205,9 +219,10 @@ export function ScriptsWorkspace({ paths, section, navigate }: WorkspaceProps) {
             onSubmit={(event) => {
               event.preventDefault();
               try {
-                const result = createScript(useProjectStore.getState().snapshot, name, link);
+                const result = createScript(useProjectStore.getState().snapshot, name, link, language);
                 applySnapshot(result.snapshot, result.path);
                 setName("");
+                setLanguage("js");
                 setLink(true);
                 setError("");
                 navigate("scripts", "edit");
@@ -216,16 +231,32 @@ export function ScriptsWorkspace({ paths, section, navigate }: WorkspaceProps) {
               }
             }}
           >
+            <div className="flex gap-2">
+              {["js", "ts"].map((lang) => (
+                <button key={lang} type="button" className="action flex-1" aria-pressed={language === lang}
+                  onClick={() => {
+                    setLanguage(lang);
+                    setName(name.replace(/\.[jt]s$/i, "." + lang));
+                  }}>
+                  {lang === "ts" ? "TypeScript" : "JavaScript"}
+                </button>
+              ))}
+            </div>
             <label className="block space-y-2 text-sm">
               <span>文件名 · BP/scripts/</span>
               <input
                 className="control w-full"
                 required
                 value={name}
-                placeholder="例如 events/welcome.js"
-                onChange={(e) => setName(e.target.value)}
+                placeholder={"例如 events/welcome." + language}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  const suffix = e.target.value.trim().match(/\.(js|ts)$/i);
+                  if (suffix) setLanguage(suffix[1]!.toLowerCase());
+                }}
               />
             </label>
+            {language === "ts" && <p className="text-xs text-zinc-400">导出时自动编译为同名 .js 文件，入口会使用 .js 路径。</p>}
             <label className="flex items-start gap-2 text-sm">
               <input
                 type="checkbox"

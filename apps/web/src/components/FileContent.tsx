@@ -1,6 +1,8 @@
 import { useShallow } from "zustand/react/shallow";
 import type { OnMount } from "@monaco-editor/react";
-import { lazy, memo, Suspense, useContext, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { lazy, memo, Suspense, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Blocks } from "lucide-react";
+import { ScriptBlocks } from "./scripts/ScriptBlocks.js";
 import { EditorSession } from "./editorTabs.js";
 import { AudioPreview, audioType } from "./AudioPreview.js";
 import { useProjectStore } from "../store/projectStore.js";
@@ -33,6 +35,7 @@ export const FileContent = memo(function FileContent() {
   const textarea = useRef<HTMLTextAreaElement>(null);
   const editor = useRef<Parameters<OnMount>[0] | null>(null);
   const session = useContext(EditorSession);
+  const [blocksOpen, setBlocksOpen] = useState(false);
   useLayoutEffect(() => {
     if (!session || !selectedPath || entry?.kind !== "text") return;
     const view = session.views.get(selectedPath) ?? {};
@@ -168,6 +171,12 @@ export const FileContent = memo(function FileContent() {
       <div className="flex h-full min-h-0 flex-col">
         <div className="flex shrink-0 items-center gap-2 border-b border-ink/8 px-2">
           <SnippetPicker source={entry.content} insert={insert} />
+          {!selectedPath.endsWith(".d.ts") && (
+            <button type="button" className="action text-sky-300" onClick={() => setBlocksOpen(true)}>
+              <Blocks size={16} /> 脚本积木
+            </button>
+          )}
+          {blocksOpen && <ScriptBlocks path={selectedPath} source={entry.content} close={() => setBlocksOpen(false)} />}
           <span className="hidden text-xs text-zinc-400 md:inline">Ctrl + Space 补全 · 悬停查看 API</span>
         </div>
         <div className="min-h-0 flex-1">{content}</div>
