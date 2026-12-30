@@ -16,7 +16,12 @@ import {
 } from "./entityModel.js";
 
 type Mode = "view" | "translate" | "rotate";
+export interface PreviewGuides {
+  width: number; height: number; range: number; scale: number;
+  collision: boolean; player: boolean; night: boolean; bones: boolean;
+}
 type Props = {
+  guides?: PreviewGuides;
   model: Model;
   selection: Selection;
   select: (s: Selection) => void;
@@ -88,11 +93,14 @@ function createScene(canvas: HTMLCanvasElement, get: () => Props) {
   const light = new T.DirectionalLight(0xffffff, 1.8);
   light.position.set(8, 16, -10);
   const group = new T.Group();
+  const guides = new T.Group();
+  const sky = new T.HemisphereLight(0xffffff, 0xb3c1d8, 1.8);
   scene.add(
     group,
+    guides,
     grid,
     light,
-    new T.HemisphereLight(0xffffff, 0xb3c1d8, 1.8),
+    sky,
     control.getHelper(),
   );
   const render = () => renderer.render(scene, camera);
@@ -221,8 +229,47 @@ function createScene(canvas: HTMLCanvasElement, get: () => Props) {
     group.clear();
     meshes.length = 0;
   }
+  function clearGuides() {
+    guides.traverse((node) => {
+      if (node instanceof T.Line || node instanceof T.Mesh) {
+        node.geometry.dispose();
+        node.material.dispose();
+      }
+    });
+    guides.clear();
+  }
+  function updateGuides(options: PreviewGuides) {
+    clearGuides();
+    const { night, scale, width, height, range } = options;
+    group.scale.setScalar(scale);
+    light.intensity = night ? 0.55 : 1.8;
+    sky.intensity = night ? 0.65 : 1.8;
+    sky.color.setHex(night ? 0x8ca9ff : 0xffffff);
+    function box(w: number, h: number, x: number, color: number) {
+      const shape = new T.BoxGeometry(w, h, w);
+      const edges = new T.LineSegments(new T.EdgesGeometry(shape),
+        new T.LineBasicMaterial({ color, transparent: true, opacity: 0.85, depthTest: false }));
+      shape.dispose();
+      edges.position.set(x, h / 2, 0);
+      edges.renderOrder = 3;
+      guides.add(edges);
+    }
+    if (options.collision) box(width * 16, height * 16, 0, 0x2be9cc);
+    if (options.player) box(9.6, 28.8, width * 8 + 14, 0x91b9ff);
+    if (range > 0) {
+      const points = Array.from({ length: 96 }, (_, i) => {
+        const angle = (i * Math.PI) / 48;
+        return new T.Vector3(Math.cos(angle) * range * 16, 0.2, Math.sin(angle) * range * 16);
+      });
+      guides.add(new T.LineLoop(new T.BufferGeometry().setFromPoints(points),
+        new T.LineBasicMaterial({ color: 0xffb64c })));
+    }
+    if (options.bones) guides.add(new T.ArrowHelper(new T.Vector3(0, 0, -1), new T.Vector3(0, 1, 0), 15, 0xffb64c));
+    render();
+  }
   function fit(front = false) {
     const bounds = new T.Box3().setFromObject(group);
+    if (get().guides) bounds.expandByObject(guides);
     const size = bounds.getSize(new T.Vector3());
     bounds.getCenter(orbit.target);
     const distance = (Math.max(8, size.length()) * 1.75) / Math.min(1, camera.aspect);
@@ -307,7 +354,8 @@ function createScene(canvas: HTMLCanvasElement, get: () => Props) {
         mesh.userData.selection = { bone: i, cube: j };
         holder.add(mesh);
         meshes.push(mesh);
-        if (!get().animation?.playing && i === s.bone && (s.cube === undefined || s.cube === j)) {
+        const highlight = get().guides ? get().guides?.bones : !get().animation?.playing;
+        if (highlight && i === s.bone && (s.cube === undefined || s.cube === j)) {
           const line = new T.LineSegments(new T.EdgesGeometry(box), outline);
           line.renderOrder = 2;
           mesh.add(line);
@@ -320,6 +368,7 @@ function createScene(canvas: HTMLCanvasElement, get: () => Props) {
   }
   return {
     update,
+    updateGuides,
     pose,
     fit,
     dispose() {
@@ -328,6 +377,7 @@ function createScene(canvas: HTMLCanvasElement, get: () => Props) {
       canvas.removeEventListener("pointerdown", press);
       canvas.removeEventListener("pointerup", release);
       clear();
+      clearGuides();
       control.dispose();
       orbit.dispose();
       tex.dispose();
@@ -359,17 +409,20 @@ export function ModelViewport(props: Props) {
   }, []);
   useEffect(() => {
     scene.current?.update(props.animation?.playing ? "view" : mode);
-  }, [props.model, props.selection, mode, props.animation?.playing]);
+  }, [props.model, props.selection, mode, props.animation?.playing, props.guides?.bones]);
   useEffect(() => {
     scene.current?.pose();
-  }, [props.model, props.selection, mode, props.animation?.pose, props.animation?.playing]);
+  }, [props.model, props.selection, mode, props.animation?.pose, props.animation?.playing, props.guides?.bones]);
+  useEffect(() => {
+    if (props.guides) scene.current?.updateGuides(props.guides);
+  }, [props.guides]);
   useEffect(() => {
     scene.current?.fit();
-  }, [props.reset]);
+  }, [props.reset, props.guides?.player, props.guides?.range, props.guides?.scale]);
   return (
     <div className="relative flex min-h-80 flex-col overflow-hidden rounded-xl border border-ink/10 bg-zinc-950">
       <div className="flex flex-wrap gap-1 p-1">
-        {(["view", "translate", "rotate"] as const).map((m, i) => (
+        {!props.guides && (["view", "translate", "rotate"] as const).map((m, i) => (
           <button
             type="button"
             key={m}
@@ -405,7 +458,7 @@ export function ModelViewport(props: Props) {
         )}
       </div>
       <p className="px-3 py-2 text-xs text-zinc-400">
-        {props.animation
+        {props.guides ? "点击部位查看骨骼名称，滚轮缩放。" : props.animation
           ? props.animation.playing
             ? "正在预览当前动作，暂停后可编辑。"
             : mode === "view"

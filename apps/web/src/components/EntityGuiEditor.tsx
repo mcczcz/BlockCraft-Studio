@@ -3,7 +3,10 @@ import { ArrowRight, Plus, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useProjectStore } from "../store/projectStore.js";
 import type { Navigate } from "../workspace.js";
-import { Field } from "./DefinitionForm.js";
+import { Field, NumberField } from "./DefinitionForm.js";
+import { BehaviorOrder } from "./BehaviorOrder.js";
+import { EntityStudio } from "./EntityStudio.js";
+import { createMob, presets, type Preset } from "./entityPresets.js";
 import { EntityBehavior } from "./EntityBehavior.js";
 import { AddName, without } from "./DefinitionControls.js";
 import { EntityFields } from "./EntityFields.js";
@@ -47,6 +50,12 @@ export function CreateEntity({ kind, target, onClose, onCreated }: {
   const entity = kind === "entities";
   const [input, setInput] = useState(target ?? "");
   const [filename, setFilename] = useState<string>();
+  const [preset, setPreset] = useState<Preset>("blank");
+  const [hp, setHp] = useState(20);
+  const [speed, setSpeed] = useState(0.25);
+  const [damage, setDamage] = useState(0);
+  const [appearance, setAppearance] = useState(false);
+  const [failure, setFailure] = useState("");
   const name = input.trim();
   const id = entity ? `${namespace}:${name}` : name;
   const file = (filename ?? id.split(":")[1] ?? "").trim();
@@ -66,11 +75,45 @@ export function CreateEntity({ kind, target, onClose, onCreated }: {
       <form className="space-y-4 p-5" onSubmit={(e) => {
         e.preventDefault();
         if (error) return;
-        const vfs = VirtualFileSystem.fromSnapshot(snapshot);
-        vfs.writeJson(path, newEntityFile(kind, id, projectFormatVersion(snapshot)));
-        applySnapshot(vfs.toSnapshot());
+        try {
+          if (entity) {
+            applySnapshot(createMob(snapshot, id, path, preset, hp, speed, damage, appearance), path);
+          } else {
+            const vfs = VirtualFileSystem.fromSnapshot(snapshot);
+            vfs.writeJson(path, newEntityFile(kind, id, projectFormatVersion(snapshot)));
+            applySnapshot(vfs.toSnapshot());
+          }
+        } catch (err) {
+          setFailure((err as Error).message);
+          return;
+        }
         onCreated(path);
       }}>
+        {entity && <>
+          <h3 className="font-semibold">选择行为模板</h3>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+            {(Object.keys(presets) as Preset[]).map((key) => (
+              <button type="button" key={key} className="action ghost-outline justify-start"
+                aria-pressed={key === preset} onClick={() => {
+                  setPreset(key);
+                  setFailure("");
+                  const [, , health, movement, attack] = presets[key];
+                  setHp(health); setSpeed(movement); setDamage(attack);
+                }}>{presets[key][0]}</button>
+            ))}
+          </div>
+          <p className="text-sm text-emerald-300">{presets[preset][1]}</p>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            <NumberField label="生命值" min={1} value={hp} onChange={setHp} />
+            <NumberField label="移动速度" step="any" value={speed} onChange={setSpeed} />
+            {(preset === "hostile" || preset === "boss") &&
+              <NumberField label="攻击伤害" min={1} value={damage} onChange={setDamage} />}
+          </div>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={appearance} onChange={(e) => setAppearance(e.target.checked)} />
+            同时创建四足示例模型、贴图、渲染控制器及待机和移动动画
+          </label>
+        </>}
         {entity ? (
           <Field label={`实体名称 · ${namespace}:`}>
             <input className="control" required placeholder="forest_deer" value={input}
@@ -87,6 +130,7 @@ export function CreateEntity({ kind, target, onClose, onCreated }: {
             : "默认在主世界地表、亮度 7–15 时生成，每群 1–3 只。创建后可调整。"}
         </p>
         <p className="break-all text-xs text-zinc-400">{error || `${id} · ${path}`}</p>
+        {failure && <p role="alert" className="text-sm text-amber-300">{failure}</p>}
         <div className="flex justify-end gap-2">
           <button className="action" type="button" onClick={onClose}>取消</button>
           <button className="action primary" type="submit" disabled={!!error}>创建并编辑</button>
@@ -155,6 +199,9 @@ export function EntityGuiEditor({ kind, doc, path, save, navigate }: {
   const links = entityFiles(snapshot, other).filter((e) => e.identifier === identifier);
   const groups = obj(body.component_groups);
   const current = group && isRow(groups[group]) ? group : "";
+  const scope = current ? obj(groups[current]) : components;
+  const changeScope = (next: Row) =>
+    update(current ? { component_groups: { ...groups, [current]: next } } : { components: next });
   const update = (patch: Row) => save({ ...doc, [root]: { ...body, ...patch } });
   const change = (patch: Row) => update({ description: { ...description, ...patch } });
   const code = () => navigate(kind, "code");
@@ -180,6 +227,7 @@ export function EntityGuiEditor({ kind, doc, path, save, navigate }: {
             </>
           ) : <SpawnDescription key={identifier} description={description} path={path} change={change} />}
         </section>
+        {entity && <EntityStudio key={path} path={path} body={body} />}
         {entity && <EntityAppearance key={identifier} identifier={identifier} />}
         <section className="surface space-y-3">
           <h2 className="font-semibold">{entity ? "实体生成规则" : "关联实体"}</h2>
@@ -231,8 +279,8 @@ export function EntityGuiEditor({ kind, doc, path, save, navigate }: {
                 setGroup("");
               }}>删除当前组件组</button>
             )}
-            <EntityFields key={current} kind={kind} value={current ? obj(groups[current]) : components} code={code}
-              change={(next) => update(current ? { component_groups: { ...groups, [current]: next } } : { components: next })} />
+            <BehaviorOrder key={"order:" + current} body={body} value={scope} change={changeScope} />
+            <EntityFields key={current} kind={kind} value={scope} code={code} change={changeScope} />
           </section>
           <EntityBehavior body={body} update={update} />
         </div>
